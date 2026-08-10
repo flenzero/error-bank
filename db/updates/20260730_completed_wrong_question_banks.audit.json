@@ -1,0 +1,1539 @@
+{
+  "财务管理20260728095920（补全版）": {
+    "total": 164,
+    "types": {
+      "single": 71,
+      "multiple": 63,
+      "judge": 28,
+      "essay": 2
+    },
+    "fill_methods": {
+      "original": 164
+    },
+    "skipped_duplicates": 0,
+    "skipped_duplicate_lines": [],
+    "completed_lines": []
+  },
+  "经济法_20260730_102259（补全版）": {
+    "total": 196,
+    "types": {
+      "single": 91,
+      "judge": 20,
+      "multiple": 78,
+      "essay": 7
+    },
+    "fill_methods": {
+      "original": 140,
+      "judge-normalized": 7,
+      "generated": 31,
+      "ocr": 12,
+      "duplicate-copy": 1,
+      "essay-normalized": 5
+    },
+    "skipped_duplicates": 58,
+    "skipped_duplicate_lines": [
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 365,
+        "number": "47",
+        "type": "single",
+        "method": "original",
+        "answer": [
+          "A"
+        ],
+        "stem": "根据票据法律制度的规定，下列关于支票记载事项的表述中，错误的是（　）。",
+        "duplicate_line": 157,
+        "duplicate_number": "21",
+        "duplicate_stem": "根据票据法律制度的规定，下列关于支票记载事项的表述中，错误的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 537,
+        "number": "67",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "王某发现邻居家的院墙受地震影响倾斜严重，估计很快倒塌并很可能砸坏王某家的院墙。根据物权法律制度的规定，王某可以行使的物权保护方法是( )。",
+        "duplicate_line": 78,
+        "duplicate_number": "11",
+        "duplicate_stem": "王某发现邻居家的院墙受地震影响倾斜严重，估计很快倒塌并可能砸坏王某家的院墙。根据物权法律制度的规定，王某可以行使的物权保护方法是（  ）。",
+        "similarity": 0.9894
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 542,
+        "number": "68",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据《民法典》的规定，以特定财产作为抵押物的，抵押权须办理抵押登记才能设立。下列各项中，属于该类特定财产的是( )。",
+        "duplicate_line": 71,
+        "duplicate_number": "10",
+        "duplicate_stem": "根据《民法典》的规定，以特定财产作为抵押物的，抵押权须办理抵押登记才能设立。下列各项中，属于该类特定财产的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 547,
+        "number": "69",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "A"
+        ],
+        "stem": "甲从乙银行贷款200万元，双方于8月1日签订贷款合同，丙以保证人身份在包括保证条款的贷款合同上签字。因担心丙的资信状况，乙银行又要求甲提供担保，为此双方于8月3日签订书面质押合同，质物为甲的一辆轿车，但甲未将轿车交付给乙银行。甲到期无力偿还贷款。根据《民法典》的规定，下列乙银行主张担保权利的表述中，正确的是( )。",
+        "duplicate_line": 63,
+        "duplicate_number": "9",
+        "duplicate_stem": "甲从乙银行贷款200万元，双方于8月1日签订贷款合同，丙以保证人身份在包括保证条款的贷款合同上签字。因担心丙的资信状况，乙银行又要求甲提供担保，为此双方于8月3日签订书面质押合同，质物为甲的一辆轿车，但甲未将轿车交付给乙银行。甲到期无力偿还贷款。根据《民法典》的规定，下列乙银行主张担保权利的表述中，正确的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 552,
+        "number": "70",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "D"
+        ],
+        "stem": "李某向陈某借款10万元，将一辆卡车抵押给陈某。抵押期间，卡车因车祸严重受损，李某将卡车送到某修理厂大修。后李某无力支付2万元修理费，修理厂遂将卡车留置。经催告，李某在约定的合理期间内仍未支付修理费。此时，李某亦无法偿还欠陈某的到期借款，陈某要求修理厂将卡车交给自己依法进行拍卖，修理厂拒绝。根据物权法律制度的规定，下列表",
+        "duplicate_line": 55,
+        "duplicate_number": "8",
+        "duplicate_stem": "李某向陈某借款10万元，将一辆卡车抵押给陈某。抵押期间，卡车因车祸严重受损，李某将卡车送到某修理厂大修。后李某无力支付2万元修理费，修理厂遂将卡车留置。经催告，李某在约定的合理期间内仍未支付修理费。此时，李某亦无法偿还欠陈某的到期借款，陈某要求修理厂将卡车交给自己依法进行拍卖，修理厂拒绝。根据物权法律制度的规定，下列表",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 557,
+        "number": "71",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据物权法律制度的规定，关于预告登记，下列表述不正确的是( )。",
+        "duplicate_line": 48,
+        "duplicate_number": "7",
+        "duplicate_stem": "根据物权法律制度的规定，关于预告登记，下列表述不正确的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 567,
+        "number": "73",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "6月1日，赵某就其二手相机与孙某订立了买卖合同。6月2日双方约定由赵某继续使用该相机1周。6月9日，赵某将该相机交快递公司运输，6月10日孙某收到该相机。根据物权法律制度规定，孙某于( )取得该相机所有权。",
+        "duplicate_line": 41,
+        "duplicate_number": "6",
+        "duplicate_stem": "6月1日，赵某就其二手相机与孙某订立了买卖合同。6月2日双方约定由赵某继续使用该相机1周。6月9日，赵某将该相机交快递公司运输，6月10日孙某收到该相机。根据物权法律制度规定，孙某于（  ）取得该相机所有权。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 657,
+        "number": "91",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "D"
+        ],
+        "stem": "根据物权法律制度的规定，下列关于不动产登记制度的说法中，不正确的是( )。",
+        "duplicate_line": 229,
+        "duplicate_number": "30",
+        "duplicate_stem": "根据物权法律制度的规定，下列关于不动产登记制度的说法中，不正确的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 662,
+        "number": "92",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "某酒店拟在4月4日举办开业庆典，于4月3日向甲公司租赁一台高清摄像机。4月4日开业典礼中，酒店工作人员不慎摔坏该摄像机，酒店决定将其买下，于4月5日与甲公司达成买卖该摄像机的合意。4月6日，酒店依约向甲公司支付了价款。摄像机所有权的转移时间是( )。",
+        "duplicate_line": 237,
+        "duplicate_number": "31",
+        "duplicate_stem": "某酒店拟在 4 月 4 日举办开业庆典，于 4 月 3 日向甲公司租赁一台高清摄像机。4 月 4 日开业典礼中，酒店工作人员不慎摔坏该摄像机，酒店决定将其买下，于 4 月 5 日与甲公司达成买卖该摄像机的合意。4 月 6 日，酒店依约向甲公司支付了价款。摄像机所有权的转移时间是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 667,
+        "number": "93",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "根据物权法律制度的规定，下列物权取得方式中，属于继受取得的是( )。",
+        "duplicate_line": 245,
+        "duplicate_number": "32",
+        "duplicate_stem": "根据物权法律制度的规定，下列物权取得方式中，属于继受取得的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 672,
+        "number": "94",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "2022年3月10日，甲借用乙的一辆轿车，双方约定借期1个月。3月22日，甲决定买下该轿车，于是发微信告知乙；3月23日，乙回复同意；3月25日，甲将购车款项通过银行转账方式支付给乙。根据物权法律制度的规定，甲取得该轿车所有权的时间是( )。",
+        "duplicate_line": 253,
+        "duplicate_number": "33",
+        "duplicate_stem": "2022 年 3 月 10 日，甲借用乙的一辆轿车，双方约定借期 1 个月。3 月 22 日，甲决定买下该轿车，于是发微信告知乙；3 月 23 日，乙回复同意；3 月 25 日，甲将购车款项通过银行转账方式支付给乙。根据物权法律制度的规定，甲取得该轿车所有权的时间是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 677,
+        "number": "95",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "根据物权法律制度规定，下列各项中，属于天然孳息的是( )。",
+        "duplicate_line": 261,
+        "duplicate_number": "34",
+        "duplicate_stem": "根据物权法律制度规定，下列各项中，属于天然孳息的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 682,
+        "number": "96",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "A"
+        ],
+        "stem": "根据物权法律制度的规定，下列关于拾得遗失物返还规则的表述中，正确的是( )。",
+        "duplicate_line": 269,
+        "duplicate_number": "35",
+        "duplicate_stem": "根据物权法律制度的规定，下列关于拾得遗失物返还规则的表述中，正确的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 697,
+        "number": "99",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "A"
+        ],
+        "stem": "李某于甲网络平台上从乙商户处购买了一款设计软件，通过信息网络形式交付。已知李某的住所地为M地，甲网络平台的主要办事机构所在地为N地，甲网络平台的注册地为P地，乙商户的注册地为Q地。在合同没有另行约定的情况下，该合同的履行地是（　　）。",
+        "duplicate_line": 285,
+        "duplicate_number": "37",
+        "duplicate_stem": "李某于甲网络平台上从乙商户处购买了一款设计软件，通过信息网络形式交付。已知李某的住所地为M地，甲网络平台的主要办事机构所在地为N地，甲网络平台的注册地为P地，乙商户的注册地为Q地。在合同没有另行约定的情况下，该合同的履行地是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 702,
+        "number": "100",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "根据合同法律制度的规定，下列有关要约的表述中，正确的是（　　）。",
+        "duplicate_line": 293,
+        "duplicate_number": "38",
+        "duplicate_stem": "根据合同法律制度的规定，下列有关承诺的表述中，正确的是（  ）。",
+        "similarity": 0.9863
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 707,
+        "number": "101",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据合同法律制度的规定，下列各项中，构成要约的是（　　）。",
+        "duplicate_line": 301,
+        "duplicate_number": "39",
+        "duplicate_stem": "根据合同法律制度的规定，下列各项中，构成要约的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 712,
+        "number": "102",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "张某拟网购一台电视。经浏览甲商家网页，张某选中A型号电视一台。已知，张某与甲商家并未就合同成立事宜另作约定。根据合同法律制度的规定，张某对该电视的买卖合同成立时间为（　　）。",
+        "duplicate_line": 309,
+        "duplicate_number": "40",
+        "duplicate_stem": "张某拟网购一台电视。经浏览甲商家网页，张某选中A型号电视一台。已知，张某与甲商家并未就合同成立事宜另作约定。根据合同法律制度的规定，张某对该电视的买卖合同成立时间为（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 717,
+        "number": "103",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "15岁的王某自从张某处购买了价值1000元的电脑一台。在购买前，张某通过与王某聊天，得知了其真实年龄。不考虑其他因素，根据合同法律制度的规定，下列说法中，错误的是（　　）。",
+        "duplicate_line": 317,
+        "duplicate_number": "41",
+        "duplicate_stem": "15岁的王某独自从张某处购买了价值10000元的电脑一台，在购买前，张某通过与王某聊天，得知了其真实年龄。不考虑其他因素，根据合同法律制度的规定，下列说法中，错误的是（  ）。",
+        "similarity": 0.987
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 727,
+        "number": "105",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "甲公司于6月1日函告乙公司，欲向乙公司订购1套X型号设备，请乙公司报价。6月5日，乙公司向甲公司回函，称其愿以5万元的价格向甲公司出售1套X型号设备，并请甲公司于6月15日前回复。6月10日，甲公司向乙公司回函，要求以4.5万元的价格购买设备。6月12日，乙公司向甲公司表示同意。根据合同法律制度的规定，下列说法中，不正",
+        "duplicate_line": 333,
+        "duplicate_number": "43",
+        "duplicate_stem": "甲公司于6月1日函告乙公司，欲向乙公司订购1套X型号设备，请乙公司报价。6月5日，乙公司向甲公司回函，称其愿意以5万元的价格向甲公司出售1套X型号设备，并请甲公司在6月15日前回复。6月10日，甲公司向乙公司回函，要求以4.5万元的价格购买该设备。6月12日，乙公司向甲公司回函表示同意。根据合同法律制度的规定，下列说法",
+        "similarity": 0.9798
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 732,
+        "number": "106",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于采用数据电文形式订立合同的表述中，不正确的是（　　）。",
+        "duplicate_line": 349,
+        "duplicate_number": "45",
+        "duplicate_stem": "根据合同法律制度的规定，下列关于采用数据电文形式订立合同的表述中，不正确的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 742,
+        "number": "108",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "D"
+        ],
+        "stem": "下列各项中，不属于《民法典》合同编调整范围的是（　　）。",
+        "duplicate_line": 165,
+        "duplicate_number": "22",
+        "duplicate_stem": "下列各项中，不属于《民法典》合同编调整范围的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 747,
+        "number": "109",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "下列合同中，属于要式合同的是（　　）。",
+        "duplicate_line": 173,
+        "duplicate_number": "23",
+        "duplicate_stem": "下列合同中，属于要式合同的是（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 752,
+        "number": "110",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "D"
+        ],
+        "stem": "2024年2月1日，赵某与甲公司签订机器设备购买合同，约定甲公司于2024年3月1日前交付机器设备一台，价款为10万元。赵某支付定金3万元，合同签订后，赵某支付甲公司3万元定金。2024年3月1日，甲公司未如期交付机器设备，导致赵某生产经营损失1万元。赵某有权请求甲公司返还的金额最高为（　　）。",
+        "duplicate_line": 181,
+        "duplicate_number": "24",
+        "duplicate_stem": "2024年2月1日，赵某与甲公司签订机器设备购买合同，约定甲公司于2024年3月1日前交付机器设备一台，价款为10万元。赵某支付定金3万元，合同签订后，赵某交付甲公司3万元定金。2024年3月1日，甲公司未如期交付机器设备，导致赵某生产经营损失1万元。赵某有权请求甲公司返还的金额最高为（  ）。",
+        "similarity": 0.9933
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 757,
+        "number": "111",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "2022年6月1日，甲公司与乙公司签订一份买卖合同，约定甲公司购买乙公司1000套印有甲公司标志的运动服，6月24日由甲公司上门提货，合同对货物毁损风险承担未作特别约定，6月24日，甲公司因没安排好车辆未能及时提货，6月25日，乙公司的仓库遭雷击毁损，导致该批运动服全部毁损。下列关于该批运动服毁损风险承担的表述中，正确",
+        "duplicate_line": 197,
+        "duplicate_number": "26",
+        "duplicate_stem": "2022年6月1日，甲公司与乙公司签订一份买卖合同，约定甲公司购买乙公司1000套印有甲公司标志的运动服，6月24日由甲公司上门提货，合同对货物毁损风险承担未作特别约定，6月24日，甲公司因没安排好车辆未能及时提货，6月25日，乙公司的仓库遭雷击毁损，导致该批运动服全部毁损。下列关于该批运动服毁损风险承担的表述中，正确",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 762,
+        "number": "112",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于法定抵消的说法中，正确的是（　　）。",
+        "duplicate_line": 500,
+        "duplicate_number": "62",
+        "duplicate_stem": "根据合同法律制度的规定，下列关于法定抵销的说法中，正确的是（　）。",
+        "similarity": 0.9904
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 767,
+        "number": "113",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "D"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于法定抵消的表述中，正确的是（　　）。",
+        "duplicate_line": 509,
+        "duplicate_number": "63",
+        "duplicate_stem": "根据合同法律制度的规定，下列关于法定抵销的表述中，正确的是（　）。",
+        "similarity": 0.9892
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 772,
+        "number": "114",
+        "type": "single",
+        "method": "duplicate-copy",
+        "answer": [
+          "C"
+        ],
+        "stem": "甲有一箱珠宝拟出售，于2022年5月10日与乙签订买卖合同，约定5日后交货付款；5月11日，丙愿以更高的价格购买该箱珠宝，甲遂与丙签订合同，约定3日后交货付款；5月12日，甲又与丁签订合同，将该箱珠宝卖给丁，丁当即支付了价款，约定2日后交货。后因甲未交付珠宝，乙、丙、丁均要求甲履行合同，诉至人民法院。下列有关该箱珠宝交",
+        "duplicate_line": 205,
+        "duplicate_number": "27",
+        "duplicate_stem": "甲有一箱珠宝拟出售，于2022年5月10日与乙签订买卖合同，约定5日后交货付款；5月11日，丙愿以更高的价格购买该箱珠宝，甲遂与丙签订合同，约定3日后交货付款；5月12日，甲又与丁签订合同，将该箱珠宝卖给了丁，丁当即支付了价款，约定2日后交货。后因甲未交付珠宝，乙、丙、丁均要求甲履行合同，诉至人民法院。下列有关该箱珠宝",
+        "similarity": 0.9956
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1342,
+        "number": "63",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "C"
+        ],
+        "stem": "下列各项中，甲可以行使妨害排除请求权的有( )。",
+        "duplicate_line": 932,
+        "duplicate_number": "14",
+        "duplicate_stem": "下列各项中，甲可以行使妨害排除请求权的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1347,
+        "number": "64",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "根据物权法律制度的规定，有关建设用地使用权的下列表述中，正确的有( )。",
+        "duplicate_line": 925,
+        "duplicate_number": "13",
+        "duplicate_stem": "根据物权法律制度的规定，有关建设用地使用权的下列表述中，正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1352,
+        "number": "65",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "D"
+        ],
+        "stem": "甲公司将已经抵押给乙公司的卡车送去丙修理厂维修，由于甲公司一直拖欠丙修理厂原材料价款未偿还，丙修理厂遂将该卡车留置，并主张就卡车的拍卖价款优先受偿。乙公司听闻后，向法院提起诉讼，主张：(1)丙修理厂无权留置该卡车；(2)即使丙修理厂的留置权成立，乙公司也应当优先于丙修理厂受偿。根据物权法律制度的规定，下列关于本案的说法",
+        "duplicate_line": 917,
+        "duplicate_number": "12",
+        "duplicate_stem": "甲公司将已经抵押给乙公司的卡车送去丙修理厂维修，由于甲公司一直拖欠丙修理厂原材料价款未偿还，丙修理厂遂将该卡车留置，并主张就卡车的拍卖价款优先受偿。乙公司听闻后，向法院提起诉讼，主张：（1）丙修理厂无权留置该卡车；（2）即使丙修理厂的留置权成立，乙公司也应当优先于丙修理厂受偿。根据物权法律制度的规定，下列关于本案的说法",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1357,
+        "number": "66",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C"
+        ],
+        "stem": "下列各项中，担保物权已经设立的有( )。",
+        "duplicate_line": 910,
+        "duplicate_number": "11",
+        "duplicate_stem": "下列各项中，担保物权已经设立的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1362,
+        "number": "67",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "D"
+        ],
+        "stem": "下列有关不动产物权变动的说法中，表述正确的有( )。",
+        "duplicate_line": 903,
+        "duplicate_number": "10",
+        "duplicate_stem": "下列有关不动产物权变动的说法中，表述正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1367,
+        "number": "68",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C"
+        ],
+        "stem": "甲向乙借款，并将其1辆电动三轮车出质给乙。在质押期间，为向丙借款，乙擅自将该三轮车出质给不知情的丙，丙欠丁借款到期，丁多次催讨未果。某日，丁趁丙不在家，将该三轮车偷偷骑走。之后向丙声称：'如不还借款，就以三轮车抵债'。下列有关三轮车占有的性质及效力的说法中，符合《民法典》规定的有( )。",
+        "duplicate_line": 895,
+        "duplicate_number": "9",
+        "duplicate_stem": "甲向乙借款，并将其1辆电动三轮车出质给乙。在质押期间，为向丙借款，乙擅自将该三轮车出质给不知情的丙，丙欠丁借款到期，丙多次催讨未果。某日，丁趁丙不在家，将该三轮车偷偷骑走。之后向丙声称：如不还借款，就以三轮车抵债。下列有关三轮车占有的性质及效力的说法中，符合《民法典》规定的有（  ）。",
+        "similarity": 0.9947
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1372,
+        "number": "69",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C",
+          "D"
+        ],
+        "stem": "李某捡到陈某的电脑，以5000元的价格卖给了甲，甲是一个有资质的二手店店主，丁支付了5500元从甲店购买了该电脑。根据物权法律制度的规定，下列表述中，正确的有( )。",
+        "duplicate_line": 887,
+        "duplicate_number": "8",
+        "duplicate_stem": "李某捡到陈某的电脑，以5000元的价格卖给了甲，甲是一个有资质的二手店店主，丁支付了5500元从甲店购买了该电脑。根据物权法律制度的规定，下列表述中，正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1377,
+        "number": "70",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "以下属于担保物权的有( )。",
+        "duplicate_line": 879,
+        "duplicate_number": "7",
+        "duplicate_stem": "以下属于担保物权的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1382,
+        "number": "71",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "D"
+        ],
+        "stem": "2023年3月1日，张某拾得吴某丢失的一幅名贵字画。3月10日，张某将该字画转让给袁某。4月11日，袁某将该字画交给拍卖行拍卖。4月15日，李某通过拍卖取得了该字画。根据物权法律制度的规定，下列表述中，正确的有( )。(2023年)",
+        "duplicate_line": 871,
+        "duplicate_number": "6",
+        "duplicate_stem": "2023年3月1日，张某拾得吴某丢失的一幅名贵字画。3月10日，张某将该字画转让给袁某。4月11日，袁某将该字画交付拍卖行拍卖。4月15日，李某通过拍卖取得了该字画。根据物权法律制度的规定，下列表述中，正确的有（  ）。（2023年）",
+        "similarity": 0.9949
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1387,
+        "number": "72",
+        "type": "multiple",
+        "method": "original",
+        "answer": [
+          "B",
+          "D"
+        ],
+        "stem": "北方钢铁股份有限公司（以下简称\"北方公司\"）决定引进一套进口铸钢设备，但缺乏资金。于是以其子公司北北方钢铁有限公司（以下简称\"北北方公司\"）的名义向银行贷款600万元，保证5年还贷。设备引进后，其生产的产品满足了市场的需求，十分畅销，所获利润丰厚，该利润均由北方公司收取。贷款届满时，由于钢铁市场萎缩，该产品的销售受到影",
+        "duplicate_line": 1068,
+        "duplicate_number": "31",
+        "duplicate_stem": "北方钢铁股份有限公司（以下简称\"北方公司\"）决定引进一套进口铸钢设备，但缺乏资金。于是以其子公司北北方钢铁有限公司（以下简称\"北北方公司\"）的名义向银行贷款 600 万元，保证 5 年还贷。设备引进后，其生产的产品满足了市场的需求，十分畅销，所获利润丰厚，该利润均由北方公司收取。贷款届满时，由于钢铁市场萎缩，该产品的销",
+        "similarity": 0.993
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1401,
+        "number": "74",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于股份有限公司发起设立的表述中，正确的有（　　）。",
+        "duplicate_line": 1084,
+        "duplicate_number": "33",
+        "duplicate_stem": "根据公司法律制度的规定，下列关于股份有限公司发起设立的表述中，正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1406,
+        "number": "75",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B"
+        ],
+        "stem": "根据公司法律制度的规定，下列情况中，认股人可以要求发起人返还其所缴股款并加算银行同期存款利息的有（　　）。",
+        "duplicate_line": 1092,
+        "duplicate_number": "34",
+        "duplicate_stem": "根据公司法律制度的规定，下列情况中，认股人可以要求发起人返还其所缴股款并加算银行同期存款利息的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1451,
+        "number": "84",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C",
+          "D"
+        ],
+        "stem": "甲公司对乙公司享有合法债权，根据合同法律制度规定，乙公司下列危及甲公司债权实现的行为中，甲公司可以予以撤销的有( )。",
+        "duplicate_line": 1100,
+        "duplicate_number": "35",
+        "duplicate_stem": "甲公司对乙公司享有合法债权，根据合同法律制度规定，乙公司下列危及甲公司债权实现的行为中，甲公司可以予以撤销的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1456,
+        "number": "85",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "根据物权法律制度的规定，下列各类物权变动，以登记为生效要件的有( )。",
+        "duplicate_line": 1108,
+        "duplicate_number": "36",
+        "duplicate_stem": "根据物权法律制度的规定，下列各类物权变动，以登记为生效要件的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1461,
+        "number": "86",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "C",
+          "D"
+        ],
+        "stem": "根据物权法律制度的规定，下列各项中，属于主物和从物的有( )。",
+        "duplicate_line": 1116,
+        "duplicate_number": "37",
+        "duplicate_stem": "根据物权法律制度的规定，下列各项中，属于主物和从物的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1466,
+        "number": "87",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "下列合同中，属于诺成合同的有（　　）。",
+        "duplicate_line": 1124,
+        "duplicate_number": "38",
+        "duplicate_stem": "下列合同中，属于诺成合同的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1486,
+        "number": "91",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "C"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于格式条款的说法中，正确的有（　　）。",
+        "duplicate_line": 1140,
+        "duplicate_number": "40",
+        "duplicate_stem": "根据合同法律制度的规定，下列关于格式条款的说法中，正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1496,
+        "number": "93",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C",
+          "D"
+        ],
+        "stem": "根据合同法律制度的规定，下列属于要约失效的有（　　）。",
+        "duplicate_line": 1156,
+        "duplicate_number": "42",
+        "duplicate_stem": "根据合同法律制度的规定，下列属于要约失效的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1501,
+        "number": "94",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "C"
+        ],
+        "stem": "根据合同法律制度的规定，下列属于要约邀请的有（　　）。",
+        "duplicate_line": 1164,
+        "duplicate_number": "43",
+        "duplicate_stem": "根据合同法律制度的规定，下列属于要约邀请的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1506,
+        "number": "95",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C",
+          "D"
+        ],
+        "stem": "根据合同法律制度的规定，下列情形中，属于无效格式条款的有（　　）。",
+        "duplicate_line": 1172,
+        "duplicate_number": "44",
+        "duplicate_stem": "根据合同法律制度的规定，下列情形中，属于无效格式条款的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1511,
+        "number": "96",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "C"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于定金的表述中，正确的有（　　）。",
+        "duplicate_line": 1028,
+        "duplicate_number": "26",
+        "duplicate_stem": "根据合同法律制度的规定，下列关于定金的表述中，正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1526,
+        "number": "99",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "C",
+          "D"
+        ],
+        "stem": "根据《民法典》的规定，当事人就有关合同内容约定不明确的，可以协议补充，不能达成补充协议的，按照合同有关条款或者交易习惯确定，仍不能确定的，适用法定规则。下列关于法定规则的表述中，正确的有（　　）。",
+        "duplicate_line": 1044,
+        "duplicate_number": "28",
+        "duplicate_stem": "根据《民法典》的规定，当事人就有关合同内容约定不明确的，可以补充协议，不能达成补充协议的，按照合同有关条款或者交易习惯确定，仍不能确定的，适用法定规则。下列关于法定规则的表述中，正确的有（  ）。",
+        "similarity": 0.978
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1531,
+        "number": "100",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "C"
+        ],
+        "stem": "甲对乙享有50000元债权，已到清偿期限，但乙一直宣称无能力清偿欠款。甲经调查发现，乙对丁享有3个月后才到期的7000元债权，乙因赌博欠戊8000元；另外，乙在半年前发生交通事故，因事故中的人身伤害对丙享有10000元债权，因事故中的财产损失对丙享有5000元债权，均已到期。乙无其他可供执行的财产，乙对其享有的债权都怠",
+        "duplicate_line": 1297,
+        "duplicate_number": "58",
+        "duplicate_stem": "甲对乙享有50 000元债权，已到清偿期，但乙一直宣称无力清偿欠款。甲经调查发现，乙对丁享有3个月后到期的7 000元债权，戊因赌博欠乙8 000元；另外，乙在半年前发生交通事故，因事故中的人身伤害对丙享有10 000元债权，因事故中的财产损失对丙享有5 000元债权，均已到期。乙无其他可供执行的财产，乙对其享有的债权",
+        "similarity": 0.9781
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1536,
+        "number": "101",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "根据合同法律制度规定，下列债务免除的表述中，正确的有（　　）。",
+        "duplicate_line": 1052,
+        "duplicate_number": "29",
+        "duplicate_stem": "根据合同法律制度规定，下列债务免除的表述，正确的有（  ）。",
+        "similarity": 0.9902
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1541,
+        "number": "102",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "C",
+          "D"
+        ],
+        "stem": "根据合同法律制度的规定，关于保证期间内债权债务变动法律后果的下列说法中，正确的有（　　）。",
+        "duplicate_line": 1306,
+        "duplicate_number": "59",
+        "duplicate_stem": "根据合同法律制度的规定，关于保证期间内债权债务变动法律后果的下述说法中，正确的有（　）。",
+        "similarity": 0.9946
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1546,
+        "number": "103",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "C"
+        ],
+        "stem": "根据民典法律制度的规定，下列关于合同权利转让的表述中，正确的有（　　）。",
+        "duplicate_line": 1315,
+        "duplicate_number": "60",
+        "duplicate_stem": "根据民事法律制度的规定，下列关于合同权利转让的表述中，正确的有（　）。",
+        "similarity": 0.991
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1551,
+        "number": "104",
+        "type": "multiple",
+        "method": "duplicate-copy",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "甲公司与乙公司签订设备买卖合同，约定甲公司支付首期款之日起10日内乙公司交付设备，但在甲公司付清价款前，乙公司保留该设备的所有权。根据合同法律制度的规定，有关本案的下列说法中，正确的有（　　）。",
+        "duplicate_line": 1060,
+        "duplicate_number": "30",
+        "duplicate_stem": "甲公司与乙公司签订设备买卖合同，约定甲公司支付首期款之日起10日内乙公司交付设备，但在甲公司付清价款前，乙公司保留该设备的所有权。根据合同法律制度的规定，有关本案的下列说法中，正确的有（  ）。",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1569,
+        "number": "3",
+        "type": "judge",
+        "method": "original",
+        "answer": [
+          "错误"
+        ],
+        "stem": "当物权存在于某标的物上，而债权请求的内容也指向该物而与物权发生冲突时，如果物权成立在先，物权优于债权；如果物权成立在后，则债权优于物权。（  ）",
+        "duplicate_line": 562,
+        "duplicate_number": "72",
+        "duplicate_stem": "当物权存在于某标的物上，而债权请求的内容也指向该物而与物权发生冲突时，如果物权成立在先，物权优于债权；如果物权成立在后，则债权优于物权。( )",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1573,
+        "number": "4",
+        "type": "judge",
+        "method": "original",
+        "answer": [
+          "正确"
+        ],
+        "stem": "相邻关系，是指相邻各方在对各自所有或使用的不动产行使所有权或使用权时，因相互间依法应当给予对方方便或接受限制而发生的权利义务关系。（  ）",
+        "duplicate_line": 532,
+        "duplicate_number": "66",
+        "duplicate_stem": "相邻关系，是指相邻各方在对各自所有或使用的不动产行使所有权或使用权时，因相互间依法应当给予对方方便或接受限制而发生的权利义务关系。( )",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1576,
+        "number": "5",
+        "type": "judge",
+        "method": "original",
+        "answer": [
+          "错误"
+        ],
+        "stem": "土地经营权的流转只能发生在集体经济组织成员之间。（  ）",
+        "duplicate_line": 527,
+        "duplicate_number": "65",
+        "duplicate_stem": "土地经营权的流转只能发生在集体经济组织成员之间。( )",
+        "similarity": 1
+      },
+      {
+        "bank_id": "bank-economic-law-20260730-completed",
+        "line": 1608,
+        "number": "13",
+        "type": "judge",
+        "method": "original",
+        "answer": [
+          "错误"
+        ],
+        "stem": "王某持有甲股份有限公司 5% 股份，则其有权在股东会召开 15 日前提出临时提案并书面提交董事会。（  ）",
+        "duplicate_line": 577,
+        "duplicate_number": "75",
+        "duplicate_stem": "王某持有甲股份有限公司5%股份，则其有权在股东会召开15日前提出临时提案并书面提交董事会。（　　）",
+        "similarity": 1
+      }
+    ],
+    "completed_lines": [
+      {
+        "line": 527,
+        "type": "judge",
+        "number": "65",
+        "method": "judge-normalized",
+        "answer": [
+          "错误"
+        ],
+        "stem": "土地经营权的流转只能发生在集体经济组织成员之间。( )"
+      },
+      {
+        "line": 532,
+        "type": "judge",
+        "number": "66",
+        "method": "judge-normalized",
+        "answer": [
+          "正确"
+        ],
+        "stem": "相邻关系，是指相邻各方在对各自所有或使用的不动产行使所有权或使用权时，因相互间依法应当给予对方方便或接受限制而发生的权利义务关系。( )"
+      },
+      {
+        "line": 562,
+        "type": "judge",
+        "number": "72",
+        "method": "judge-normalized",
+        "answer": [
+          "错误"
+        ],
+        "stem": "当物权存在于某标的物上，而债权请求的内容也指向该物而与物权发生冲突时，如果物权成立在先，物权优于债权；如果物权成立在后，则债权优于物权。( )"
+      },
+      {
+        "line": 572,
+        "type": "single",
+        "number": "74",
+        "method": "generated",
+        "answer": [
+          "C"
+        ],
+        "stem": "根据公司法律制度规定，未被通知参加股东会会议的股东自知道或者应当知道股东会决议作出之日起一定期间内，可以请求人民法院撤销，该期间是（　　）。"
+      },
+      {
+        "line": 577,
+        "type": "judge",
+        "number": "75",
+        "method": "judge-normalized",
+        "answer": [
+          "错误"
+        ],
+        "stem": "王某持有甲股份有限公司5%股份，则其有权在股东会召开15日前提出临时提案并书面提交董事会。（　　）"
+      },
+      {
+        "line": 582,
+        "type": "single",
+        "number": "76",
+        "method": "generated",
+        "answer": [
+          "C"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于审计委员会的说法中，错误的是（　　）。"
+      },
+      {
+        "line": 587,
+        "type": "single",
+        "number": "77",
+        "method": "generated",
+        "answer": [
+          "C"
+        ],
+        "stem": "甲有限责任公司的股东乙未按照公司章程规定的出资日期缴纳出资，公司书面通知其在3个月内缴纳出资，宽限期届满，股东乙仍未履行出资义务，公司经董事会决议向股东乙发出失权通知。根据公司法律制度的规定，股东乙丧失其未缴纳出资的股权的时间是（　　）。"
+      },
+      {
+        "line": 592,
+        "type": "single",
+        "number": "78",
+        "method": "generated",
+        "answer": [
+          "A"
+        ],
+        "stem": "甲盗用乙的身份证，以乙的名义向A公司出资100万元。乙被记载于A公司股东名册并完成登记，但一直未履行出资义务。下列关于出资责任承担的表述中，正确的是（　　）。"
+      },
+      {
+        "line": 597,
+        "type": "single",
+        "number": "79",
+        "method": "generated",
+        "answer": [
+          "C"
+        ],
+        "stem": "根据公司法律制度的规定，有限责任公司因股东对公司合并决议投了反对票而收购的本公司股权，应当在（　　）内转让或者注销。"
+      },
+      {
+        "line": 602,
+        "type": "single",
+        "number": "80",
+        "method": "generated",
+        "answer": [
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于有限责任公司监事会及监事的表述中，正确的是（　　）。"
+      },
+      {
+        "line": 607,
+        "type": "single",
+        "number": "81",
+        "method": "generated",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于股份有限公司董事会的表述中，正确的是（　　）。"
+      },
+      {
+        "line": 612,
+        "type": "single",
+        "number": "82",
+        "method": "generated",
+        "answer": [
+          "A"
+        ],
+        "stem": "甲公司为国有独资公司，其董事会作出的下列决议中，符合公司法律制度规定的是（　　）。"
+      },
+      {
+        "line": 617,
+        "type": "single",
+        "number": "83",
+        "method": "generated",
+        "answer": [
+          "A"
+        ],
+        "stem": "下列关于股份有限公司股票转让限制的表述中，符合公司法律制度规定的是（　　）。"
+      },
+      {
+        "line": 622,
+        "type": "single",
+        "number": "84",
+        "method": "generated",
+        "answer": [
+          "C"
+        ],
+        "stem": "甲、乙、丙、丁4人拟共同出资设立一家有限责任公司，其拟订的公司章程记载的下列事项中，不符合公司法律制度规定的是（　　）。"
+      },
+      {
+        "line": 627,
+        "type": "single",
+        "number": "85",
+        "method": "generated",
+        "answer": [
+          "B"
+        ],
+        "stem": "2022年1月，孙某、张某、赵某共同出资设立了一家有限责任公司，其中孙某以房屋作价出资100万元。2022年5月，李某入股该公司。后查明，孙某出资的房屋价值仅为70万元。下列关于孙某出资不足的责任承担的表述中，正确的是（　　）。"
+      },
+      {
+        "line": 632,
+        "type": "single",
+        "number": "86",
+        "method": "generated",
+        "answer": [
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列人员中，可以担任上市公司独立董事的是（　　）。"
+      },
+      {
+        "line": 637,
+        "type": "single",
+        "number": "87",
+        "method": "generated",
+        "answer": [
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列人员中不得担任公司董事的是（　　）。"
+      },
+      {
+        "line": 642,
+        "type": "judge",
+        "number": "88",
+        "method": "judge-normalized",
+        "answer": [
+          "错误"
+        ],
+        "stem": "有限责任公司变更为股份有限公司时，折合的实收股本总额不得低于公司净资产额。（　　）"
+      },
+      {
+        "line": 647,
+        "type": "judge",
+        "number": "89",
+        "method": "judge-normalized",
+        "answer": [
+          "正确"
+        ],
+        "stem": "请求召开临时股东会会议的权利，属于少数股东权。（　　）"
+      },
+      {
+        "line": 652,
+        "type": "judge",
+        "number": "90",
+        "method": "judge-normalized",
+        "answer": [
+          "错误"
+        ],
+        "stem": "股东的表决权系股东的自益权。（　　）"
+      },
+      {
+        "line": 687,
+        "type": "single",
+        "number": "97",
+        "method": "generated",
+        "answer": [
+          "C"
+        ],
+        "stem": "宏达有限责任公司因经营需要，经股东会决议，决定将原有一处完整的工业用地使用权分割为两块，分别转让给两家不同的公司。根据物权法律制度的规定，在办理土地使用权分割手续时，应向不动产登记机构申请的登记类型是( )。"
+      },
+      {
+        "line": 692,
+        "type": "single",
+        "number": "98",
+        "method": "generated",
+        "answer": [
+          "B"
+        ],
+        "stem": "甲乙签订一份买卖合同。双方约定由甲在A市交付货物，乙在B市付款，但未约定合同成立地点。甲在A市交付时，签名盖章；随后，乙在其住所地Q市也完成了签名和盖章。该合同的成立地点为（　　）。"
+      },
+      {
+        "line": 722,
+        "type": "single",
+        "number": "104",
+        "method": "generated",
+        "answer": [
+          "A"
+        ],
+        "stem": "根据合同法律制度的规定，合同纠纷由合同履行地或被告住所地法院管辖。合同对履行地点没有约定或者约定不明确的，按合同纠纷规定。下列对于合同履行地的说法中，正确的是（　　）。"
+      },
+      {
+        "line": 737,
+        "type": "single",
+        "number": "107",
+        "method": "generated",
+        "answer": [
+          "B"
+        ],
+        "stem": "赵某以信件形式向张某发出要约，信件未载明承诺开始日期，仅规定承诺期限为15天。7月4日，赵某将该信件交邮局，邮局将信件加急。7月5日邮局发出要约。7月7日，信件达张某办公桌。7月15日才阅读信件内容。该承诺期间的起算日为（　　）。"
+      },
+      {
+        "line": 777,
+        "type": "single",
+        "number": "115",
+        "method": "ocr",
+        "answer": [
+          "B"
+        ],
+        "stem": "根据合同法律制度规定，下列关于试用买卖合同的说法中，错误的是（　　）。"
+      },
+      {
+        "line": 782,
+        "type": "single",
+        "number": "116",
+        "method": "ocr",
+        "answer": [
+          "C"
+        ],
+        "stem": "2025年7月23日，赵某与钱某签订了一份二手房买卖合同。合同约定：房屋总价款为300万元，赵某需向钱某支付定金100万元。合同签订后，赵某因资金周转问题，实际仅支付了定金80万元，钱某对此予以接受并未提出异议。此后，赵某违约未能履行合同。"
+      },
+      {
+        "line": 787,
+        "type": "single",
+        "number": "117",
+        "method": "ocr",
+        "answer": [
+          "C"
+        ],
+        "stem": "甲公司与乙公司订立一份总价款为50万元的设备买卖合同，合同约定甲公司向乙公司支付定金8万元作为担保。合同签订后，甲公司实际向乙公司支付了5万元定金。后乙公司根本违约，未能交付设备，给甲公司造成损失3万元。根据合同法律制度的规定，甲公司有权请"
+      },
+      {
+        "line": 792,
+        "type": "single",
+        "number": "118",
+        "method": "ocr",
+        "answer": [
+          "A"
+        ],
+        "stem": "当事人一方不履行合同义务，给对方造成损失的，应当按照约定承担赔偿责任。下列关于赔偿限额的说法中，正确的是（　　）。"
+      },
+      {
+        "line": 797,
+        "type": "single",
+        "number": "119",
+        "method": "generated",
+        "answer": [
+          "A"
+        ],
+        "stem": "根据合同法律制度的规定，在房屋租赁关系中，承租人可以行使优先购买权的是（　　）。"
+      },
+      {
+        "line": 802,
+        "type": "single",
+        "number": "120",
+        "method": "ocr",
+        "answer": [
+          "A"
+        ],
+        "stem": "甲公司为一房地产开发企业，王某从甲公司处购买一套商品房。后由于资金链断裂，甲公司无法交付该房屋，且该房屋无实际交付可能。已知甲公司以该楼盘为乙银行设立的抵押，同时该楼盘建设工程承包人丙公司的工程款尚未结清，建材供应商丁公司的建材款尚未结清。"
+      },
+      {
+        "line": 807,
+        "type": "single",
+        "number": "121",
+        "method": "ocr",
+        "answer": [
+          "C"
+        ],
+        "stem": "吴某委托张某购买一批电脑，但张某擅自做主，向陈某采购一批手机。陈某明知吴某的授权内容，仍与张某订立买卖合同，下列关于该买卖合同的表述中，不正确的是（　　）。"
+      },
+      {
+        "line": 812,
+        "type": "single",
+        "number": "122",
+        "method": "ocr",
+        "answer": [
+          "A"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于赠与合同规则的表述中，正确的是（　　）。"
+      },
+      {
+        "line": 817,
+        "type": "single",
+        "number": "123",
+        "method": "ocr",
+        "answer": [
+          "A"
+        ],
+        "stem": "甲公司与乙公司达成还款协议，约定乙公司在2020年7月30日归还100万元，8月30日归还200万元，9月30日归还300万元。丙公司对三笔还款提供保证，约定承担连带保证责任，但未约定保证期间。后甲公司同意乙公司的三笔还款均顺延3个月，丙公"
+      },
+      {
+        "line": 822,
+        "type": "single",
+        "number": "124",
+        "method": "ocr",
+        "answer": [
+          "A"
+        ],
+        "stem": "根据合同法律制度的规定，下列关于融资租赁合同的表述中，正确的是（　　）。"
+      },
+      {
+        "line": 827,
+        "type": "single",
+        "number": "125",
+        "method": "ocr",
+        "answer": [
+          "D"
+        ],
+        "stem": "甲、乙双方于2013年1月7日订立买卖1000台彩电的合同，价款200万元，双方约定：甲支付全部价款后，彩电的所有权才转移给甲。乙于2月4日交付了1000台彩电，甲于3月5日支付了100万元，5月6日支付了剩余的100万元。关于彩电所有权转"
+      },
+      {
+        "line": 1396,
+        "type": "multiple",
+        "number": "73",
+        "method": "generated",
+        "answer": [
+          "A",
+          "C",
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列说法中，正确的有（　　）。"
+      },
+      {
+        "line": 1411,
+        "type": "multiple",
+        "number": "76",
+        "method": "generated",
+        "answer": [
+          "B",
+          "C"
+        ],
+        "stem": "张某、李某、王某和赵某共同设立甲有限责任公司。张某从乙银行贷款80万元，到期无法偿还，乙银行请求人民法院强制执行张某在甲公司中的股权，下列表述中正确的是（　　）。"
+      },
+      {
+        "line": 1416,
+        "type": "multiple",
+        "number": "77",
+        "method": "generated",
+        "answer": [
+          "B",
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，有限责任公司对股东会部分决议投了反对票的股东可以请求公司按照合理的价格收购其股权。以下属于此类决议的有（　　）。"
+      },
+      {
+        "line": 1421,
+        "type": "multiple",
+        "number": "78",
+        "method": "generated",
+        "answer": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于审计委员会的说法中，正确的有（　　）。"
+      },
+      {
+        "line": 1426,
+        "type": "multiple",
+        "number": "79",
+        "method": "generated",
+        "answer": [
+          "A",
+          "B"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于有限公司股东出资的说法中，正确的有（　　）。"
+      },
+      {
+        "line": 1431,
+        "type": "multiple",
+        "number": "80",
+        "method": "generated",
+        "answer": [
+          "A",
+          "B"
+        ],
+        "stem": "下列公司、股东的行为中，可以作为公司人格混同认定依据的有（　　）。"
+      },
+      {
+        "line": 1436,
+        "type": "multiple",
+        "number": "81",
+        "method": "generated",
+        "answer": [
+          "A",
+          "C"
+        ],
+        "stem": "甲有限责任公司注册资本为120万元，股东人数为9人，董事会成员为5人，监事会成员为5人。章程对表决权未作特别规定。下列应召开临时股东会的有（　　）。"
+      },
+      {
+        "line": 1441,
+        "type": "multiple",
+        "number": "82",
+        "method": "generated",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "股东损害公司权益的下列行为中，当事人可以请求人民法院认定抽逃出资的情形有（　　）。"
+      },
+      {
+        "line": 1446,
+        "type": "multiple",
+        "number": "83",
+        "method": "generated",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "根据公司法律制度的规定，下列关于有限责任公司股东缴纳出资的表述中，正确的有（　　）。"
+      },
+      {
+        "line": 1471,
+        "type": "multiple",
+        "number": "88",
+        "method": "duplicate-copy",
+        "answer": [
+          "A",
+          "B",
+          "D"
+        ],
+        "stem": "甲公司与乙银行签订借款合同，甲公司以自有的房屋一处设定抵押，丙公司提供连带责任保证。现借款到期甲公司无力还款。已知，各方对担保权的行使顺序没有作出约定。有关本案担保责任的承担，下列说法不正确的有（　　）。（2022年忆、2021年忆）"
+      },
+      {
+        "line": 1476,
+        "type": "multiple",
+        "number": "89",
+        "method": "generated",
+        "answer": [
+          "B",
+          "C"
+        ],
+        "stem": "消费者张某与甲房屋中介公司签订房屋租赁中介合同。该合同中约定：张某与甲中介公司均不得在任何一方违约时更改支付中介费的金额，\"本合同贷款额不予低于人民币6000元\"，\"本合同就任何修改或补充均不再签署书面协议\"。下列各项中，正确的有（　　）。"
+      },
+      {
+        "line": 1481,
+        "type": "multiple",
+        "number": "90",
+        "method": "generated",
+        "answer": [
+          "A",
+          "B",
+          "C"
+        ],
+        "stem": "根据合同法律制度的规定，在订立合同过程中应承担缔约过失责任的情形有（　　）。"
+      },
+      {
+        "line": 1491,
+        "type": "multiple",
+        "number": "92",
+        "method": "generated",
+        "answer": [
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "甲公司与乙公司签订一买卖合同，合同约定：甲公司将100吨大米卖给乙公司。合同订立后3天内交货，乙公司接收后10天内付货款，合同签订后乙公司交付定金10万元。乙公司接收货物后未提出数量异议。后甲公司未如期向乙公司交货，现乙公司下列诉讼请求中，"
+      },
+      {
+        "line": 1516,
+        "type": "multiple",
+        "number": "97",
+        "method": "generated",
+        "answer": [
+          "B",
+          "D"
+        ],
+        "stem": "2025年4月1日，甲、乙两公司签订一份买卖合同，约定甲公司向乙公司购买一台价格为300万元的设备，同时，丙公司向乙公司出具一份内容为\"丙公司保证承担300万元承担保证责任\"的保函，乙公司接收且未提出异议。2月，甲、乙变更主合同加重了甲的责"
+      },
+      {
+        "line": 1521,
+        "type": "multiple",
+        "number": "98",
+        "method": "ocr",
+        "answer": [
+          "A",
+          "B",
+          "C",
+          "D"
+        ],
+        "stem": "根据合同法律制度的规定，一般保证人不得行使先诉抗辩权的情形包括（　　）。"
+      },
+      {
+        "line": 1556,
+        "type": "multiple",
+        "number": "105",
+        "method": "ocr",
+        "answer": [
+          "B",
+          "C"
+        ],
+        "stem": "根据《中华人民共和国民法典》的规定，下列关于预期违约的说法中，正确的有（　　）。"
+      },
+      {
+        "line": 1630,
+        "type": "essay",
+        "number": "18",
+        "method": "essay-normalized",
+        "answer": [
+          "符合法律规定"
+        ],
+        "stem": "【案情背景】2023年12月，张某到期无法向甲公司支付货款，甲公司遂行使其担保权，要求孙某承担连带保证责任。孙某辩称，甲公司应先就张某提供的小汽车优先受偿，不足部分由自己承担保证责任。待行使担保权后，甲公司仍未得到全额清偿，经其调查发现，张"
+      },
+      {
+        "line": 1635,
+        "type": "essay",
+        "number": "19",
+        "method": "essay-normalized",
+        "answer": [
+          "不可以"
+        ],
+        "stem": "（续上题案情）（1-4）甲企业是否可以代张某行使其在乙合伙企业中的权利？并说明理由。"
+      },
+      {
+        "line": 1640,
+        "type": "essay",
+        "number": "20",
+        "method": "essay-normalized",
+        "answer": [
+          "可以"
+        ],
+        "stem": "（续上题案情）（1-6）甲公司是否可以直接通知丁公司解除合同？并说明理由。"
+      },
+      {
+        "line": 1645,
+        "type": "essay",
+        "number": "21",
+        "method": "essay-normalized",
+        "answer": [
+          "【见解析】"
+        ],
+        "stem": "2024年8月，张某、陈某、李某共同出资设立甲有限责任公司。公司章程规定，张某以现金100万出资取得50%股权，2025年8月前缴纳全部出资。陈某以现金60万出资取得30%股权，于公司成立时一次缴纳。李某以现金40万出资取得20%股权，20"
+      },
+      {
+        "line": 1650,
+        "type": "essay",
+        "number": "22",
+        "method": "essay-normalized",
+        "answer": [
+          "【见解析】"
+        ],
+        "stem": "赵某、钱某等5位股东共同出资设立甲有限责任公司。经甲公司代表过半数表决权股东的同意，甲公司未设置监事会，也未设置监事。甲公司章程规定，赵某认缴出资应于2023年3月1日前缴足，钱某认缴出资应于2024年3月1日前缴足。2023年3月5日，甲"
+      }
+    ]
+  }
+}

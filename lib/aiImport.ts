@@ -1,0 +1,345 @@
+import { env } from "cloudflare:workers";
+import type { NewQuestionInput } from "./types";
+import { normalizeQuestionInput } from "./db";
+import { getAIConfig } from "./aiConfig";
+import { recognizeStructuredEssayQuestions } from "./structuredEssayImport";
+
+type ImportedQuestionsPayload = {
+  questions: Array<{
+    type: "single" | "multiple" | "judge" | "essay";
+    category: string;
+    stem: string;
+    options: Array<{ id: string; text: string }>;
+    answer: string[];
+    explanation: string;
+  }>;
+};
+
+type DeepSeekChatResponse = {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+    };
+  }>;
+  error?: {
+    message?: string;
+  };
+};
+
+type TextImportContext = {
+  memory?: string;
+};
+
+const IMPORT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["questions"],
+  properties: {
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["type", "category", "stem", "options", "answer", "explanation"],
+        properties: {
+          type: {
+            type: "string",
+            enum: ["single", "multiple", "judge", "essay"],
+          },
+          category: {
+            type: "string",
+            description: "学科内的知识点分类。无法判断时填“未分类”。",
+          },
+          stem: {
+            type: "string",
+            description: "完整题干。不要包含答案或解析。",
+          },
+          options: {
+            type: "array",
+            description: "选择题必须拆分选项，id 只填 A/B/C/D/E/F/G/H，不要带句点、括号或顿号；text 不要重复写选项编号。",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["id", "text"],
+              properties: {
+                id: { type: "string" },
+                text: { type: "string" },
+              },
+            },
+          },
+          answer: {
+            type: "array",
+            items: { type: "string" },
+            description: "客观题填选项 id 或“正确/错误”。多选题必须拆成多个元素，例如 [\"A\",\"C\"]，不要写成 \"AC\" 或 \"A、C\"。大题填参考答案正文作为唯一元素。",
+          },
+          explanation: {
+            type: "string",
+            description: "解析。图片没有解析时填空字符串。",
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+const TEXT_IMPORT_MAX_TOKENS = 12000;
+
+export async function recognizeQuestionsFromImages(files: File[]): Promise<NewQuestionInput[]> {
+  const aiConfig = getAIConfig({
+    ...(env as Record<string, string | undefined>),
+    ...process.env,
+  });
+
+  if (aiConfig.imageProvider === "deepseek") {
+    throw new Error(
+      "DeepSeek 图片导入应走 OCR 自动导入流程，请刷新页面后重试。",
+    );
+  }
+
+  if (!aiConfig.openai.apiKey) {
+    throw new Error("未配置 OPENAI_API_KEY，暂时无法使用图片识别。");
+  }
+
+  const imageParts = await Promise.all(
+    files.map(async (file) => ({
+      type: "input_image",
+      image_url: `data:${file.type || "image/png"};base64,${await fileToBase64(file)}`,
+      detail: "high",
+    })),
+  );
+
+  const response = await fetch("https://api.openai.com/v1/responses", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${aiConfig.openai.apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      model: aiConfig.openai.model,
+      input: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "input_text",
+              text: aiConfig.prompts.imageImport,
+            },
+            ...imageParts,
+          ],
+        },
+      ],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "wrong_question_import",
+          strict: true,
+          schema: IMPORT_SCHEMA,
+        },
+      },
+    }),
+  });
+
+  const payload = (await response.json()) as Record<string, unknown>;
+  if (!response.ok) {
+    const message = extractOpenAIError(payload) ?? `AI 识别失败：${response.status}`;
+    throw new Error(message);
+  }
+
+  const outputText = extractOutputText(payload);
+  if (!outputText) {
+    throw new Error("AI 没有返回可解析的题目。");
+  }
+
+  return normalizeImportedQuestions(parseImportedQuestionsPayload(outputText));
+}
+
+export async function recognizeQuestionsFromText(
+  rawText: string,
+  context: TextImportContext = {},
+): Promise<NewQuestionInput[]> {
+  const text = rawText.trim();
+  if (text.length < 10) {
+    throw new Error("请粘贴 OCR 后的题目文字。");
+  }
+
+  const structuredEssayQuestions = recognizeStructuredEssayQuestions(text);
+  if (structuredEssayQuestions.length > 0) {
+    return structuredEssayQuestions.map((question) => normalizeQuestionInput(question));
+  }
+
+  const aiConfig = getAIConfig({
+    ...(env as Record<string, string | undefined>),
+    ...process.env,
+  });
+
+  if (aiConfig.textProvider !== "deepseek") {
+    throw new Error("当前文字导入只接入了 DeepSeek，请把 textProvider 配置为 deepseek。");
+  }
+
+  if (!aiConfig.deepseek.apiKey) {
+    throw new Error("未配置 DeepSeek Key。线上请用 Cloudflare Secret 配置 DEEPSEEK_API_KEY。");
+  }
+
+  const memory = cleanupTextImportContext(context.memory ?? "");
+  const userContent = [
+    memory
+      ? [
+          "【上一小批记忆】",
+          "下面内容只用于理解连续导入的上下文、题型、知识点和跨段残缺题。不要把只存在于记忆中的完整旧题再次输出。",
+          memory,
+        ].join("\n")
+      : "",
+    "【当前小批正文】",
+    "只抽取当前小批正文中的完整题目；如当前小批开头延续上一小批未完题，可结合上一小批记忆补全后输出。",
+    text,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+  const response = await fetch(
+    `${aiConfig.deepseek.baseUrl.replace(/\/$/, "")}/chat/completions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${aiConfig.deepseek.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: aiConfig.deepseek.model,
+        messages: [
+          {
+            role: "system",
+            content: [
+              aiConfig.prompts.imageImport,
+              "当前输入不是图片，而是 OCR、文档或手动整理后的错题文字小批片段。请按同样 JSON 结构抽取题目。",
+              "导入内容可能带有【导入批次】、【文档】、【图片】等分隔标记，这些标记只用于定位来源，不要写入题干。",
+              "这是批量导入流程。你必须逐行扫描本批文本，尽可能穷尽抽取本批中所有完整题目；不要摘要，不要只返回前几题，不要因为内容较长而省略后半段。",
+              "本批通常已经按题目边界切小，每批约 1 到 6 道题；返回的 questions 数量应尽量接近本批可判断的完整题目数量。",
+              "如果用户提供了【上一小批记忆】，它只是连续导入上下文：可用于继承题型、知识点、章节标题，或补全当前小批开头被切开的题目。",
+              "严禁把只存在于【上一小批记忆】里的完整旧题再次输出；只有当当前小批正文包含该题的后续内容、答案或解析时，才可结合记忆补全这一道跨段题。",
+              "如果看到单选题、多选题、判断题、大题、案例题、计算题等章节标题，应把它作为后续题目的题型线索，直到新的题型标题出现。",
+              "案例题、简答题、综合题、计算分析题等大题：通常按“第 N 题”作为一条 essay；同一道大题下面的 1-1、1-2、（1）（2）等小问不要拆成多道题，应保留在同一道题的 stem 中；answer[0] 汇总该大题所有小问的参考答案。",
+              "选择题选项可能是 A/B/C/D 分行，也可能挤在同一行；请尽量拆成 options。判断题统一使用“正确/错误”两个选项。",
+              "选择题的 options.id 必须只使用 A/B/C/D/E/F/G/H，不能带句点、括号、顿号或其他文字；options.text 只放选项正文，不要重复 A. 或（A）。",
+              "选择题的 answer 必须是数组。单选题例如 [\"A\"]；多选题必须拆成 [\"A\",\"C\"]，不要写成 [\"AC\"]、[\"A、C\"] 或 [\"答案：A、C\"]。",
+              "答案、解析、知识点可能在题目后方，也可能写成“答案：”“正确答案：”“解析：”。题干不要包含答案或解析。",
+              "只跳过缺少题干、缺少选择题选项、缺少客观题答案等无法入库的题目；不要跳过已经具备题干、选项和答案的完整题。",
+              "不要猜缺失答案。不要合并相邻题目。不要把同一道题重复输出。",
+            ].join("\n"),
+          },
+          {
+            role: "user",
+            content: userContent,
+          },
+        ],
+        response_format: { type: "json_object" },
+        temperature: 0.1,
+        max_tokens: TEXT_IMPORT_MAX_TOKENS,
+      }),
+    },
+  );
+
+  const payload = (await response.json()) as DeepSeekChatResponse;
+  if (!response.ok) {
+    throw new Error(payload.error?.message ?? `AI 文字导入失败：${response.status}`);
+  }
+
+  const content = payload.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error("AI 没有返回可解析的题目。");
+  }
+
+  return normalizeImportedQuestions(parseImportedQuestionsPayload(content));
+}
+
+function cleanupTextImportContext(value: string): string {
+  return value
+    .replace(/\u0000/g, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, 3200);
+}
+
+function parseImportedQuestionsPayload(content: string): ImportedQuestionsPayload {
+  try {
+    return JSON.parse(content) as ImportedQuestionsPayload;
+  } catch {
+    const start = content.indexOf("{");
+    const end = content.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        return JSON.parse(content.slice(start, end + 1)) as ImportedQuestionsPayload;
+      } catch {
+        throw new Error("AI 返回的导入格式不正确，请稍后重试。");
+      }
+    }
+    throw new Error("AI 返回的导入格式不正确，请稍后重试。");
+  }
+}
+
+function normalizeImportedQuestions(parsed: ImportedQuestionsPayload): NewQuestionInput[] {
+  const questions: NewQuestionInput[] = [];
+
+  for (const question of parsed.questions) {
+    try {
+      questions.push(
+        normalizeQuestionInput({
+          ...question,
+          source: "ai",
+        }),
+      );
+    } catch {
+      // Badly structured AI rows should not poison the whole batch.
+    }
+  }
+
+  if (questions.length === 0) {
+    throw new Error("AI 没有返回可入库的完整题目。");
+  }
+
+  return questions;
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+function extractOutputText(payload: Record<string, unknown>): string | null {
+  if (typeof payload.output_text === "string") return payload.output_text;
+
+  const output = payload.output;
+  if (!Array.isArray(output)) return null;
+
+  for (const item of output) {
+    if (!item || typeof item !== "object" || !("content" in item)) continue;
+    const content = (item as { content?: unknown }).content;
+    if (!Array.isArray(content)) continue;
+
+    for (const part of content) {
+      if (
+        part &&
+        typeof part === "object" &&
+        "text" in part &&
+        typeof (part as { text?: unknown }).text === "string"
+      ) {
+        return (part as { text: string }).text;
+      }
+    }
+  }
+
+  return null;
+}
+
+function extractOpenAIError(payload: Record<string, unknown>): string | null {
+  const error = payload.error;
+  if (!error || typeof error !== "object") return null;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === "string" ? message : null;
+}
