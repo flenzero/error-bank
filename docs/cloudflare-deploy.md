@@ -78,13 +78,16 @@ Account ID 可以在 Cloudflare Dashboard 右侧栏或 `npx wrangler whoami` 输
 npx wrangler secret put DEEPSEEK_API_KEY --name error-bank
 ```
 
-如果要用“上传图片识别错题”，还需要 OpenAI：
+图片识别（无需额外付费 API）优先级：
 
-```bash
-npx wrangler secret put OPENAI_API_KEY --name error-bank
-```
+1. **Cloudflare Workers AI 视觉 OCR（默认推荐）**  
+   部署配置已绑定 `AI`。重新 `npm run update` 后会自动用 Workers AI（Llama 视觉 + Moondream 回退）识图，再交给 DeepSeek 结构化。只需要你现有的 DeepSeek Key。
 
-默认部署不会使用 OpenAI Key。只有把 `AI_IMAGE_PROVIDER=openai` 加到 `.env.production.local` 并配置 `OPENAI_API_KEY` 后，图片识别才会走 OpenAI。
+2. **浏览器增强 OCR（自动回退）**  
+   视觉识别失败时，会用“选项色块裁剪 + Tesseract”本地识别，再交给 DeepSeek。
+
+3. **可选 OpenAI（有 Key 才用）**  
+   只有额外配置了 `OPENAI_API_KEY` 且未绑定 Workers AI 时才会用到；不是必需。
 
 模型和 provider 这类非敏感配置可以放在 `.env.production.local`：
 
@@ -142,6 +145,16 @@ CLOUDFLARE_D1_DATABASE_ID
 ```bash
 npm run update
 ```
+
+日常快速更新、不想每次导出 SQL 备份时：
+
+```bash
+npm run update:quick
+# 或
+bash scripts/cloudflare-update.sh --no-backup
+```
+
+需要备份时仍用 `npm run update`，或单独执行 `npm run db:export`。
 
 只要 D1 的 `database_id` 不变，线上题库数据会继续保留。部署 Worker 只更新代码和静态资源，不会清空数据库。
 

@@ -905,6 +905,21 @@ button:disabled {
   font-size: 0.86rem;
 }
 
+.import-recognize-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.import-recognize-actions .primary-button,
+.import-recognize-actions .secondary-button {
+  min-height: 44px;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.25;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
 .import-mode-segment button.active {
   border-color: #f1b2be;
   color: var(--rose-deep);
@@ -989,6 +1004,12 @@ button:disabled {
   inset: 0;
   opacity: 0;
   cursor: pointer;
+}
+
+.upload-zone.disabled {
+  opacity: 0.62;
+  cursor: wait;
+  pointer-events: none;
 }
 
 .import-toolbar {
@@ -1453,14 +1474,22 @@ button:disabled {
   margin: 0;
 }
 
+.request-blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  background: rgb(42 36 48 / 0.18);
+  cursor: wait;
+}
+
 .toast {
   position: fixed;
+  top: max(12px, env(safe-area-inset-top));
   right: 14px;
-  bottom: 16px;
   left: 14px;
-  z-index: 45;
+  z-index: 50;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   max-width: 740px;
@@ -1468,14 +1497,28 @@ button:disabled {
   padding: 10px 10px 10px 14px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: rgb(255 255 255 / 0.96);
+  background: rgb(255 255 255 / 0.98);
   box-shadow: var(--shadow);
   font-weight: 800;
+  pointer-events: auto;
+}
+
+.toast.toast-busy {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.toast.toast-idle {
+  grid-template-columns: minmax(0, 1fr) auto;
 }
 
 .toast span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.toast .toast-spinner {
+  flex-shrink: 0;
+  color: var(--rose-deep);
 }
 
 .spin {

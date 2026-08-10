@@ -14,6 +14,10 @@ type AIConfigFile = {
     apiKey?: string;
     model?: string;
   };
+  gemini?: {
+    apiKey?: string;
+    model?: string;
+  };
   prompts?: {
     imageImport?: string | string[];
     explainQuestion?: string | string[];
@@ -34,19 +38,44 @@ export type RuntimeAIConfig = {
     apiKey: string;
     model: string;
   };
+  gemini: {
+    apiKey: string;
+    model: string;
+  };
   prompts: {
     imageImport: string;
     explainQuestion: string;
   };
 };
 
+/** Prefer Worker bindings/secrets over process.env (empty stubs must not wipe secrets). */
+export function resolveWorkerEnv(
+  workerEnv: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  return {
+    ...(typeof process !== "undefined" ? process.env : {}),
+    ...workerEnv,
+  };
+}
+
+function envText(
+  envSource: Record<string, string | undefined>,
+  key: string,
+  fallback = "",
+): string {
+  const value = envSource[key];
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
 export function getAIConfig(envSource: Record<string, string | undefined>): RuntimeAIConfig {
   const textProvider = providerFrom(
-    envSource.AI_TEXT_PROVIDER ?? envSource.AI_PROVIDER ?? config.textProvider,
+    envText(envSource, "AI_TEXT_PROVIDER") ||
+      envText(envSource, "AI_PROVIDER") ||
+      config.textProvider,
     "deepseek",
   );
   const imageProvider = providerFrom(
-    envSource.AI_IMAGE_PROVIDER ?? config.imageProvider ?? textProvider,
+    envText(envSource, "AI_IMAGE_PROVIDER") || config.imageProvider || textProvider,
     textProvider,
   );
 
@@ -54,19 +83,24 @@ export function getAIConfig(envSource: Record<string, string | undefined>): Runt
     textProvider,
     imageProvider,
     deepseek: {
-      apiKey: envSource.DEEPSEEK_API_KEY ?? config.deepseek?.apiKey ?? "",
+      apiKey: envText(envSource, "DEEPSEEK_API_KEY", config.deepseek?.apiKey ?? ""),
       baseUrl:
-        envSource.DEEPSEEK_BASE_URL ??
-        config.deepseek?.baseUrl ??
+        envText(envSource, "DEEPSEEK_BASE_URL") ||
+        config.deepseek?.baseUrl ||
         "https://api.deepseek.com",
       model:
-        envSource.DEEPSEEK_MODEL ??
-        config.deepseek?.model ??
+        envText(envSource, "DEEPSEEK_MODEL") ||
+        config.deepseek?.model ||
         "deepseek-v4-flash",
     },
     openai: {
-      apiKey: envSource.OPENAI_API_KEY ?? config.openai?.apiKey ?? "",
-      model: envSource.OPENAI_MODEL ?? config.openai?.model ?? "gpt-5-mini",
+      apiKey: envText(envSource, "OPENAI_API_KEY", config.openai?.apiKey ?? ""),
+      model: envText(envSource, "OPENAI_MODEL") || config.openai?.model || "gpt-5-mini",
+    },
+    gemini: {
+      apiKey: envText(envSource, "GEMINI_API_KEY", config.gemini?.apiKey ?? ""),
+      model:
+        envText(envSource, "GEMINI_MODEL") || config.gemini?.model || "gemini-3.5-flash",
     },
     prompts: {
       imageImport: promptFrom(config.prompts?.imageImport, defaultImageImportPrompt()),
@@ -98,6 +132,7 @@ function defaultImageImportPrompt(): string {
     "每道题必须包含 type、category、stem、options、answer、explanation 六个字段。",
     "type 只能取 single、multiple、judge、essay。",
     "single/multiple 的 answer 必须使用 options 里存在的选项 id。",
+    "选择题若没有印刷 A/B/C/D，而是 √/×、勾叉图标或 OCR 成 v/x/8 的选项行，按出现顺序映射为 A/B/C/D；答案以参考答案/正确答案为准，忽略我的答案。",
     "judge 的 options 固定为正确/错误，answer 也必须是正确或错误。",
     "essay 的 options 必须是空数组，answer 只放一个参考答案字符串。",
     "如果图片中题目不完整、选项缺失、答案缺失，跳过该题。",

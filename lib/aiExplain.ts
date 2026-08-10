@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { getAIConfig } from "./aiConfig";
+import { getAIConfig, resolveWorkerEnv } from "./aiConfig";
 import { QUESTION_TYPE_LABEL, type Question } from "./types";
 
 type DeepSeekChatResponse = {
@@ -24,10 +24,7 @@ export type GeneratedExplanation = {
 };
 
 export async function generateAIExplanation(question: Question): Promise<GeneratedExplanation> {
-  const aiConfig = getAIConfig({
-    ...(env as Record<string, string | undefined>),
-    ...process.env,
-  });
+  const aiConfig = getAIConfig(resolveWorkerEnv(env as Record<string, string | undefined>));
 
   if (aiConfig.textProvider !== "deepseek") {
     throw new Error("当前 AI 解析只接入了 DeepSeek，请把 textProvider 配置为 deepseek。");

@@ -58,21 +58,21 @@ DEEPSEEK_MODEL=deepseek-v4-flash
 
 上传图片导入错题的提示词在 `prompts.imageImport`。它要求 AI 只输出可入库的 JSON：题型只能是 `single`、`multiple`、`judge`、`essay`，判断题答案统一为“正确/错误”，选择题答案必须匹配选项 id。
 
-图片导入可以一次选择多张。浏览器会在上传前把图片缩到最长边 1400px，并压缩到单张约 640KB 以内。当前 `imageProvider` 为 DeepSeek 时，应用会先在浏览器用 Tesseract.js OCR 出中文/英文文字，再把 OCR 文本交给 DeepSeek 结构化成错题；如果改成 OpenAI 图片识别，则会按单批最多 8 张、单批约 640KB 分批请求 AI。
+图片导入可以一次选择多张。浏览器会在上传前把图片缩到最长边 1400px，并压缩到单张约 640KB 以内。
 
-DeepSeek V4 API 是文本模型，不能直接读取图片。如果要继续使用“直接上传图片识别”，请把 `imageProvider` 改为 `openai`，并配置：
+DeepSeek V4 API 是文本模型，不能直接读图。默认不需要额外 API：
 
-```bash
-OPENAI_API_KEY=your_key
-```
+1. Cloudflare Workers AI 视觉 OCR → DeepSeek（部署后默认，免费额度内可用）。
+2. 失败时回退：浏览器选项色块裁剪 OCR → DeepSeek。
+3. 可选：配置 `OPENAI_API_KEY` / `AI_IMAGE_PROVIDER=openai` 作为增强，不是必需。
 
-没有配置图片识别 provider 时，其他题库功能仍可使用，图片导入接口会返回配置提示。
+没有视觉能力时，其他题库功能仍可使用。
 
 ## 网页批量导入
 
 题库页面右上角进入“批量导入”，可以选择：
 
-- 图片：支持多张图片；DeepSeek 配置下会先在浏览器 OCR，再用 DeepSeek 结构化错题。
+- 图片：支持多张图片；优先视觉模型识图，再用 DeepSeek 结构化错题（无视觉能力时才回退浏览器 OCR）。
 - 文档：支持 `.docx`、`.txt`、`.md`；应用会读取文档文字，再分段交给 DeepSeek 规整。
 - 文本：直接粘贴大段题目文字，自动分段解析。
 

@@ -30,6 +30,7 @@ import {
   Plus,
   RotateCcw,
   Save,
+  ScanText,
   Search,
   Shuffle,
   Sparkles,
@@ -52,6 +53,7 @@ import {
   MAX_IMPORT_IMAGE_BYTES,
   MAX_IMPORT_IMAGE_SELECTION,
   QUESTION_COMMIT_BATCH_SIZE,
+  VISION_OCR_BATCH_COUNT,
 } from "@/lib/imageImportLimits";
 import {
   ACCEPTED_IMPORT_DOCUMENT_TYPES,
@@ -62,10 +64,11 @@ import {
 import {
   buildImportBatchMemory,
   buildImportTextBatches,
-  cleanupImportText,
   formatTextPages,
   type ImportTextPage,
 } from "@/lib/importTextBatches";
+import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
+import { detectOptionStrips, mergeOptionStripTexts } from "@/lib/optionStripDetect";
 import { findDuplicateQuestion, questionComparisonText } from "@/lib/text";
 import {
   QUESTION_TYPE_LABEL,
@@ -83,6 +86,7 @@ type TypeFilter = QuestionType | "all";
 type LoadState = "idle" | "loading" | "error";
 type ExamMode = "random" | "full";
 type ImportMode = "images" | "documents" | "text";
+type ImageRecognizeMode = "ocr" | "ai";
 type CompareAction = "left-to-right" | "right-to-left" | "merge";
 
 type QuestionDraft = {
@@ -112,6 +116,11 @@ type ImportCapability = {
   textProvider: "deepseek" | "openai";
   supportsImageImport: boolean;
   supportsTextImport: boolean;
+  supportsVisionOcr?: boolean;
+  supportsGeminiVisionOcr?: boolean;
+  supportsOpenAiVisionOcr?: boolean;
+  supportsWorkersAiOcr?: boolean;
+  visionEngine?: "gemini" | "openai" | "workers-ai" | "none";
   imageMessage: string;
   textMessage: string;
 };
@@ -601,11 +610,9 @@ export function ErrorBankApp() {
       await recognizeImportText();
       return;
     }
-
-    await recognizeImportImages();
   }
 
-  async function recognizeImportImages() {
+  async function recognizeImportImages(mode: ImageRecognizeMode) {
     if (!activeBankId || importFiles.length === 0) return;
     const oversized = importFiles.find((file) => file.size > MAX_IMPORT_IMAGE_BYTES);
     if (oversized) {
@@ -623,13 +630,44 @@ export function ErrorBankApp() {
 
     try {
       const capability = importCapability ?? (await refreshImportCapability());
+      if (!capability?.supportsTextImport && !capability?.supportsImageImport) {
+        setNotice(capability?.textMessage ?? "当前没有可用的导入能力。");
+        return;
+      }
+
+      if (mode === "ocr") {
+        if (!capability?.supportsTextImport) {
+          setNotice(capability?.textMessage ?? "当前没有可用的 OCR 文字解析能力。");
+          return;
+        }
+        await recognizeImagesWithBrowserOcr(activeBankId);
+        return;
+      }
+
+      // AI path: OpenAI direct import, or Gemini/Workers vision with OCR fallback.
       if (capability?.supportsImageImport) {
         await recognizeCompressedImageBatches(activeBankId, batches);
-      } else if (capability?.supportsTextImport) {
-        await recognizeImagesWithBrowserOcr(activeBankId);
-      } else {
-        setNotice(capability?.textMessage ?? "当前没有可用的导入能力。");
+        return;
       }
+
+      if (capability?.supportsVisionOcr && capability?.supportsTextImport) {
+        try {
+          await recognizeImagesWithVisionOcr(activeBankId, batches, capability);
+        } catch (error) {
+          const reason = shortenNotice(toMessage(error));
+          setNotice(`视觉识别失败，改用本地增强 OCR${reason ? `（${reason}）` : ""}`);
+          await recognizeImagesWithBrowserOcr(activeBankId);
+        }
+        return;
+      }
+
+      if (capability?.supportsTextImport) {
+        setNotice("当前未配置 AI 视觉，已改用本地 OCR。");
+        await recognizeImagesWithBrowserOcr(activeBankId);
+        return;
+      }
+
+      setNotice(capability?.textMessage ?? "当前没有可用的导入能力。");
     } catch (error) {
       setNotice(toMessage(error));
     } finally {
@@ -664,6 +702,49 @@ export function ErrorBankApp() {
     }
 
     finishImportPreview(recognizedItems, failedBatches);
+  }
+
+  async function recognizeImagesWithVisionOcr(
+    bankId: string,
+    batches: File[][],
+    capability: ImportCapability,
+  ) {
+    const engineLabel =
+      capability.visionEngine === "gemini"
+        ? "Gemini 视觉"
+        : capability.visionEngine === "openai"
+          ? "OpenAI 视觉"
+          : capability.visionEngine === "workers-ai"
+            ? "Cloudflare 视觉"
+            : "视觉模型";
+    const pages: ImportTextPage[] = [];
+    const visionBatches = chunkFiles(importFiles, VISION_OCR_BATCH_COUNT);
+    void batches;
+
+    for (const [index, batch] of visionBatches.entries()) {
+      setNotice(`正在用${engineLabel}识别第 ${index + 1} / ${visionBatches.length} 批图片。`);
+      const formData = new FormData();
+      batch.forEach((file) => formData.append("images", file));
+      const data = await api<{ pages: ImportTextPage[] }>(
+        `/api/banks/${bankId}/import-vision-ocr`,
+        {
+          method: "POST",
+          body: formData,
+        },
+      );
+      pages.push(...(data.pages ?? []));
+    }
+
+    if (pages.length === 0) {
+      throw new Error("视觉 OCR 没有返回文字，请重试或改用更清晰的截图。");
+    }
+
+    await recognizeTextPages(
+      bankId,
+      pages,
+      "图片",
+      `${engineLabel}识别完成，正在用 DeepSeek 解析`,
+    );
   }
 
   async function recognizeImagesWithBrowserOcr(bankId: string) {
@@ -708,7 +789,7 @@ export function ErrorBankApp() {
 
   async function recognizeImportText() {
     if (!activeBankId) return;
-    const text = cleanupImportText(importRawText);
+    const text = normalizeOcrImportText(importRawText);
     if (text.length < 10) {
       setNotice("请粘贴更完整的题目文字。");
       return;
@@ -844,7 +925,7 @@ export function ErrorBankApp() {
         },
       );
       const totalBytes = compressedFiles.reduce((sum, file) => sum + file.size, 0);
-      const batches = buildImportFileBatches(compressedFiles);
+      const visionBatches = Math.ceil(compressedFiles.length / VISION_OCR_BATCH_COUNT);
 
       setImportFiles(compressedFiles);
 
@@ -853,7 +934,7 @@ export function ErrorBankApp() {
         messages.push("已忽略非图片文件。");
       }
       messages.push(
-        `已准备 ${compressedFiles.length} 张图片，压缩后 ${formatBytes(totalBytes)}，将分 ${batches.length} 批识别。`,
+        `已准备 ${compressedFiles.length} 张图片，压缩后 ${formatBytes(totalBytes)}。建议一次 ${VISION_OCR_BATCH_COUNT} 张，当前约 ${visionBatches} 批。`,
       );
       setNotice(messages.join(" "));
     } catch (error) {
@@ -1034,16 +1115,31 @@ export function ErrorBankApp() {
   }
 
   const shellClass = screen === "banks" ? "app-shell app-shell-home" : "app-shell";
+  const requestBusy =
+    importBusy ||
+    importCommitBusy ||
+    compareBusy ||
+    compareActionBusy !== null;
+  const toastMessage = notice || (requestBusy ? "处理中…" : "");
 
   return (
     <main className={shellClass}>
       <div className="app-bg-grid" aria-hidden="true" />
-      {notice ? (
-        <div className="toast" role="status">
-          <span>{notice}</span>
-          <button className="icon-button" onClick={() => setNotice("")} aria-label="关闭提示">
-            <X size={16} />
-          </button>
+      {requestBusy ? <div className="request-blocker" aria-hidden="true" /> : null}
+      {toastMessage ? (
+        <div
+          className={`toast ${requestBusy ? "toast-busy" : "toast-idle"}`}
+          role="status"
+          aria-live="polite"
+          aria-busy={requestBusy}
+        >
+          {requestBusy ? <Loader2 className="toast-spinner spin" size={16} /> : null}
+          <span>{toastMessage}</span>
+          {!requestBusy ? (
+            <button className="icon-button" onClick={() => setNotice("")} aria-label="关闭提示">
+              <X size={16} />
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -1186,6 +1282,7 @@ export function ErrorBankApp() {
           onRawText={setImportRawText}
           onItems={setImportItems}
           onRecognize={() => void recognizeActiveImport()}
+          onRecognizeImages={(mode) => void recognizeImportImages(mode)}
           onCommit={() => void commitImportItems()}
           onClose={() => {
             if (importBusy || importCommitBusy) return;
@@ -1208,7 +1305,10 @@ export function ErrorBankApp() {
           onMergeBankName={setMergeBankName}
           onCompare={() => void runBankCompare()}
           onApply={(action) => void applyBankCompareAction(action)}
-          onClose={() => setCompareSheetOpen(false)}
+          onClose={() => {
+            if (compareBusy || compareActionBusy !== null) return;
+            setCompareSheetOpen(false);
+          }}
         />
       ) : null}
     </main>
@@ -1862,6 +1962,7 @@ function ImportSheet(props: {
   onRawText: (text: string) => void;
   onItems: (items: ImportItem[]) => void;
   onRecognize: () => void;
+  onRecognizeImages: (mode: ImageRecognizeMode) => void;
   onCommit: () => void;
   onClose: () => void;
 }) {
@@ -1872,27 +1973,31 @@ function ImportSheet(props: {
     selectedCount > 0 ? Math.ceil(selectedCount / QUESTION_COMMIT_BATCH_SIZE) : 0;
   const imageTotalBytes = props.imageFiles.reduce((sum, file) => sum + file.size, 0);
   const imageBatchCount =
-    props.imageFiles.length > 0 ? buildImportFileBatches(props.imageFiles).length : 0;
+    props.imageFiles.length > 0
+      ? Math.ceil(props.imageFiles.length / VISION_OCR_BATCH_COUNT)
+      : 0;
   const documentTotalBytes = props.documentFiles.reduce((sum, file) => sum + file.size, 0);
   const hasImportInput =
     props.mode === "images"
       ? props.imageFiles.length > 0
       : props.mode === "documents"
         ? props.documentFiles.length > 0
-        : cleanupImportText(props.rawText).length >= 10;
+        : normalizeOcrImportText(props.rawText).length >= 10;
+  const canUseLocalOcr = Boolean(props.capability?.supportsTextImport);
+  const canUseAiVision = Boolean(
+    props.capability?.supportsImageImport || props.capability?.supportsVisionOcr,
+  );
   const recognizeLabel =
-    props.mode === "images"
-      ? props.capability?.supportsImageImport
-        ? "识别图片"
-        : "OCR 并识别"
-      : props.mode === "documents"
-        ? "读取并识别文档"
-        : "整理并识别文字";
+    props.mode === "documents" ? "读取并识别文档" : "整理并识别文字";
   const sourceTextLabel =
-    props.mode === "images" ? "OCR 文字" : props.mode === "documents" ? "文档文字" : "原始文字";
+    props.mode === "images"
+      ? "识别文字"
+      : props.mode === "documents"
+        ? "文档文字"
+        : "原始文字";
 
   return (
-    <Sheet title="批量导入" onClose={props.onClose}>
+    <Sheet title="批量导入" onClose={props.onClose} closeDisabled={blocked}>
       <div className="sheet-form">
         <div className="import-mode-segment" role="tablist" aria-label="导入方式">
           <button
@@ -1923,25 +2028,30 @@ function ImportSheet(props: {
         </div>
 
         {props.mode === "images" ? (
-          <label className="upload-zone">
+          <label className={`upload-zone${blocked ? " disabled" : ""}`}>
             <Upload size={24} />
             <span>{props.imageFiles.length > 0 ? `${props.imageFiles.length} 张图片` : "选择图片"}</span>
             {props.imageFiles.length > 0 ? (
-              <small>{formatBytes(imageTotalBytes)} · {imageBatchCount} 批</small>
+              <small>
+                {formatBytes(imageTotalBytes)} · 约 {imageBatchCount} 批（建议每批 {VISION_OCR_BATCH_COUNT} 张）
+              </small>
             ) : (
-              <small>最多 {MAX_IMPORT_IMAGE_SELECTION} 张</small>
+              <small>
+                建议一次上传 {VISION_OCR_BATCH_COUNT} 张 · 最多 {MAX_IMPORT_IMAGE_SELECTION} 张
+              </small>
             )}
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
               multiple
+              disabled={blocked}
               onChange={(event) => props.onFiles(Array.from(event.target.files ?? []))}
             />
           </label>
         ) : null}
 
         {props.mode === "documents" ? (
-          <label className="upload-zone">
+          <label className={`upload-zone${blocked ? " disabled" : ""}`}>
             <FileUp size={24} />
             <span>
               {props.documentFiles.length > 0
@@ -1957,6 +2067,7 @@ function ImportSheet(props: {
               type="file"
               accept={ACCEPTED_IMPORT_DOCUMENT_TYPES}
               multiple
+              disabled={blocked}
               onChange={(event) => props.onDocumentFiles(Array.from(event.target.files ?? []))}
             />
           </label>
@@ -1970,18 +2081,40 @@ function ImportSheet(props: {
               onChange={(event) => props.onRawText(event.target.value)}
               placeholder="粘贴大段题目文字"
               rows={10}
+              disabled={blocked}
             />
           </label>
         ) : null}
 
-        <button
-          className="primary-button wide"
-          onClick={props.onRecognize}
-          disabled={blocked || !hasImportInput}
-        >
-          {props.busy ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
-          {recognizeLabel}
-        </button>
+        {props.mode === "images" ? (
+          <div className="import-recognize-actions">
+            <button
+              className="secondary-button wide"
+              onClick={() => props.onRecognizeImages("ocr")}
+              disabled={blocked || !hasImportInput || !canUseLocalOcr}
+            >
+              {props.busy ? <Loader2 className="spin" size={18} /> : <ScanText size={18} />}
+              {props.busy ? "识别中…" : "本地 OCR"}
+            </button>
+            <button
+              className="primary-button wide"
+              onClick={() => props.onRecognizeImages("ai")}
+              disabled={blocked || !hasImportInput || !canUseAiVision}
+            >
+              {props.busy ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
+              {props.busy ? "识别中…" : "AI 视觉识别（更慢，相对更准确）"}
+            </button>
+          </div>
+        ) : (
+          <button
+            className="primary-button wide"
+            onClick={props.onRecognize}
+            disabled={blocked || !hasImportInput}
+          >
+            {props.busy ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
+            {props.busy ? "识别中…" : recognizeLabel}
+          </button>
+        )}
 
         {props.ocrText ? (
           <label className="field-label">
@@ -2111,7 +2244,7 @@ function CompareSheet(props: {
   const rightLabel = props.result?.rightBank.name ?? "B";
 
   return (
-    <Sheet title="题库对比" onClose={props.onClose}>
+    <Sheet title="题库对比" onClose={props.onClose} closeDisabled={actionDisabled}>
       <div className="sheet-form">
         {props.banks.length < 2 ? (
           <EmptyState icon={BookCopy} title="至少需要两个题库" />
@@ -2653,6 +2786,7 @@ function TopBar(props: {
 function Sheet(props: {
   title: string;
   onClose: () => void;
+  closeDisabled?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -2660,7 +2794,12 @@ function Sheet(props: {
       <section className="sheet">
         <header className="sheet-header">
           <h2>{props.title}</h2>
-          <button className="icon-button" onClick={props.onClose} aria-label="关闭">
+          <button
+            className="icon-button"
+            onClick={props.onClose}
+            disabled={props.closeDisabled}
+            aria-label="关闭"
+          >
             <X size={20} />
           </button>
         </header>
@@ -2840,6 +2979,14 @@ function buildImportFileBatches(files: File[]): File[][] {
   return batches;
 }
 
+function chunkFiles(files: File[], size: number): File[][] {
+  const chunks: File[][] = [];
+  for (let index = 0; index < files.length; index += size) {
+    chunks.push(files.slice(index, index + size));
+  }
+  return chunks;
+}
+
 function mergeImportItems(existingQuestions: Question[], items: ImportItem[]): ImportItem[] {
   const duplicateSources = existingQuestions.map((question) => ({
     id: question.id,
@@ -2898,12 +3045,21 @@ async function runBrowserOcr(
     throw new Error("OCR 引擎加载失败。");
   }
 
+  // PSM 4/6 for full page; PSM 7 for single option strips.
+  const ocrPasses: Array<{ label: string; psm: string }> = [
+    { label: "版面", psm: "4" },
+    { label: "细读", psm: "6" },
+  ];
+
   let activeFileIndex = 0;
+  let activePassLabel = ocrPasses[0].label;
   const worker = await createWorker("chi_sim+eng", 1, {
     logger: (message) => {
       const percent = Math.max(0, Math.min(100, Math.round((message.progress ?? 0) * 100)));
       if (message.status === "recognizing text") {
-        onProgress(`正在 OCR 第 ${activeFileIndex + 1} / ${files.length} 张（${percent}%）。`);
+        onProgress(
+          `正在 OCR 第 ${activeFileIndex + 1} / ${files.length} 张（${activePassLabel} ${percent}%）。`,
+        );
       } else if (message.status) {
         onProgress(`正在准备 OCR：${message.status} ${percent}%`);
       }
@@ -2911,19 +3067,48 @@ async function runBrowserOcr(
   });
 
   try {
-    await worker.setParameters({
-      preserve_interword_spaces: "1",
-      user_defined_dpi: "180",
-    });
-
     const pages: ImportTextPage[] = [];
     for (const [index, file] of files.entries()) {
       activeFileIndex = index;
-      onProgress(`正在 OCR 第 ${index + 1} / ${files.length} 张。`);
-      const result = await worker.recognize(file);
+      onProgress(`正在预处理第 ${index + 1} / ${files.length} 张截图。`);
+      const prepared = await prepareQuizScreenshotForOcr(file);
+
+      const passTexts: string[] = [];
+      for (const pass of ocrPasses) {
+        activePassLabel = pass.label;
+        onProgress(`正在 OCR 第 ${index + 1} / ${files.length} 张（${pass.label}）。`);
+        await worker.setParameters({
+          preserve_interword_spaces: "1",
+          user_defined_dpi: "300",
+          tessedit_pageseg_mode: pass.psm,
+        });
+        const result = await worker.recognize(prepared.fullImage);
+        passTexts.push(result.data.text ?? "");
+      }
+
+      let bestText = pickBestOcrText(passTexts);
+
+      if (prepared.optionStrips.length >= 2) {
+        activePassLabel = "选项";
+        const stripTexts: string[] = [];
+        await worker.setParameters({
+          preserve_interword_spaces: "1",
+          user_defined_dpi: "300",
+          tessedit_pageseg_mode: "7",
+        });
+        for (const [stripIndex, strip] of prepared.optionStrips.entries()) {
+          onProgress(
+            `正在 OCR 第 ${index + 1} / ${files.length} 张选项 ${stripIndex + 1}/${prepared.optionStrips.length}。`,
+          );
+          const result = await worker.recognize(strip);
+          stripTexts.push(result.data.text ?? "");
+        }
+        bestText = mergeOptionStripTexts(bestText, stripTexts);
+      }
+
       pages.push({
         fileName: file.name,
-        text: cleanupOcrText(result.data.text),
+        text: cleanupOcrText(bestText),
       });
     }
     return pages;
@@ -2933,7 +3118,130 @@ async function runBrowserOcr(
 }
 
 function cleanupOcrText(text: string): string {
-  return cleanupImportText(text);
+  return normalizeOcrImportText(text);
+}
+
+function pickBestOcrText(candidates: string[]): string {
+  const ranked = candidates
+    .map((text) => ({ text, score: scoreOcrText(text) }))
+    .sort((left, right) => right.score - left.score);
+  return ranked[0]?.text ?? "";
+}
+
+function scoreOcrText(text: string): number {
+  const normalized = text.normalize("NFKC");
+  const cjk = (normalized.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  const answers = /参考答案|正确答案|答案\s*[:：]/.test(normalized) ? 40 : 0;
+  const explanation = /答案解析|解析/.test(normalized) ? 20 : 0;
+  const shortOptions = (normalized.match(/(?:^|\n)[√✓✔×✕vVxX8]\s*[\u4e00-\u9fff]{2,}/g) ?? [])
+    .length;
+  const letterOptions = (normalized.match(/(?:^|\n)[A-H][.．、]/g) ?? []).length;
+  return cjk + answers + explanation + shortOptions * 25 + letterOptions * 20;
+}
+
+async function prepareQuizScreenshotForOcr(file: File): Promise<{
+  fullImage: Blob;
+  optionStrips: Blob[];
+}> {
+  const image = await loadImage(file);
+  try {
+    const sourceWidth = image.naturalWidth || image.width;
+    const sourceHeight = image.naturalHeight || image.height;
+    if (sourceWidth < 8 || sourceHeight < 8) {
+      throw new Error(`图片 ${file.name} 尺寸无效。`);
+    }
+
+    // Crop phone chrome, then upscale small screenshots for Tesseract.
+    const cropTop = Math.round(sourceHeight * 0.07);
+    const cropBottom = Math.round(sourceHeight * 0.05);
+    const cropLeft = Math.round(sourceWidth * 0.02);
+    const cropRight = Math.round(sourceWidth * 0.02);
+    const croppedWidth = Math.max(1, sourceWidth - cropLeft - cropRight);
+    const croppedHeight = Math.max(1, sourceHeight - cropTop - cropBottom);
+    const scale = Math.min(2.4, Math.max(1.35, 1400 / croppedWidth));
+    const width = Math.max(1, Math.round(croppedWidth * scale));
+    const height = Math.max(1, Math.round(croppedHeight * scale));
+
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = width;
+    colorCanvas.height = height;
+    const colorContext = colorCanvas.getContext("2d", { willReadFrequently: true });
+    if (!colorContext) throw new Error("浏览器无法预处理 OCR 图片。");
+
+    colorContext.fillStyle = "#ffffff";
+    colorContext.fillRect(0, 0, width, height);
+    colorContext.imageSmoothingEnabled = true;
+    colorContext.imageSmoothingQuality = "high";
+    colorContext.drawImage(
+      image,
+      cropLeft,
+      cropTop,
+      croppedWidth,
+      croppedHeight,
+      0,
+      0,
+      width,
+      height,
+    );
+
+    const colorData = colorContext.getImageData(0, 0, width, height);
+    const strips = detectOptionStrips(colorData.data, width, height);
+    const optionStrips: Blob[] = [];
+    for (const strip of strips) {
+      const stripCanvas = document.createElement("canvas");
+      const stripWidth = Math.max(1, width - Math.round(width * 0.08));
+      stripCanvas.width = stripWidth;
+      stripCanvas.height = Math.max(1, strip.height);
+      const stripContext = stripCanvas.getContext("2d", { willReadFrequently: true });
+      if (!stripContext) continue;
+      stripContext.fillStyle = "#ffffff";
+      stripContext.fillRect(0, 0, stripCanvas.width, stripCanvas.height);
+      // Skip left icon area so Tesseract focuses on option Chinese text.
+      const sourceX = Math.round(width * 0.12);
+      stripContext.drawImage(
+        colorCanvas,
+        sourceX,
+        strip.y,
+        stripWidth,
+        strip.height,
+        0,
+        0,
+        stripWidth,
+        strip.height,
+      );
+      const stripData = stripContext.getImageData(0, 0, stripCanvas.width, stripCanvas.height);
+      enhanceOcrImageData(stripData.data);
+      stripContext.putImageData(stripData, 0, 0);
+      optionStrips.push(await canvasToPngBlob(stripCanvas));
+    }
+
+    enhanceOcrImageData(colorData.data);
+    colorContext.putImageData(colorData, 0, 0);
+    const fullImage = await canvasToPngBlob(colorCanvas);
+    return { fullImage, optionStrips };
+  } finally {
+    URL.revokeObjectURL(image.src);
+  }
+}
+
+function enhanceOcrImageData(data: Uint8ClampedArray) {
+  for (let index = 0; index < data.length; index += 4) {
+    const gray = 0.299 * data[index] + 0.587 * data[index + 1] + 0.114 * data[index + 2];
+    // Mild contrast stretch keeps light-red wrong-option pills readable as text.
+    const enhanced = Math.max(0, Math.min(255, (gray - 128) * 1.35 + 128));
+    data[index] = enhanced;
+    data[index + 1] = enhanced;
+    data[index + 2] = enhanced;
+  }
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("浏览器无法导出 OCR 图片。"));
+    }, "image/png");
+  });
 }
 
 function isSupportedImportDocumentFile(file: File): boolean {
@@ -3105,4 +3413,19 @@ function parseJsonResponse(text: string): unknown {
 
 function toMessage(error: unknown): string {
   return error instanceof Error ? error.message : "请求失败。";
+}
+
+function shortenNotice(message: string): string {
+  const compact = message.replace(/\s+/g, " ").trim();
+  if (!compact) return "";
+  if (/location is not supported|出站节点地区不可用|香港节点/i.test(compact)) {
+    return "Gemini 地区受限";
+  }
+  if (/quota|rate.?limit|额度不足|限流/i.test(compact)) {
+    return "Gemini 额度不足";
+  }
+  if (/no longer available|模型已下线/i.test(compact)) {
+    return "Gemini 模型需更新";
+  }
+  return compact.length > 80 ? `${compact.slice(0, 80)}…` : compact;
 }

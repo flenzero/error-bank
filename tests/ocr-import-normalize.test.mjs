@@ -1,0 +1,119 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import ts from "typescript";
+
+async function importOcrNormalize() {
+  const tempDir = await mkdtemp(join(tmpdir(), "error-bank-ocr-normalize-"));
+
+  try {
+    await transpileLibModule("importTextBatches", tempDir);
+    await transpileLibModule("ocrImportNormalize", tempDir, (source) =>
+      source.replace('from "./importTextBatches"', 'from "./importTextBatches.cjs"'),
+    );
+
+    return await import(pathToFileURL(join(tempDir, "ocrImportNormalize.cjs")).href);
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function transpileLibModule(name, tempDir, transform = (source) => source) {
+  const source = transform(
+    await readFile(new URL(`../lib/${name}.ts`, import.meta.url), "utf8"),
+  );
+  const result = ts.transpileModule(source, {
+    compilerOptions: {
+      esModuleInterop: true,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+
+  await writeFile(join(tempDir, `${name}.cjs`), result.outputText);
+}
+
+test("OCR normalize maps checkmark option rows to A/B/C/D", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "12. 企业财务评价的内容应当包括（ ）。",
+      "√ 盈利能力",
+      "√ 偿债能力",
+      "× 营运能力",
+      "√ 成长能力",
+      "参考答案        我的答案",
+      "ABD | ABCD",
+      "解析",
+      "选项ABD当选、选项C不当选。",
+    ].join("\n"),
+  );
+
+  assert.match(text, /A\.\s*盈利能力/);
+  assert.match(text, /B\.\s*偿债能力/);
+  assert.match(text, /C\.\s*营运能力/);
+  assert.match(text, /D\.\s*成长能力/);
+  assert.match(text, /参考答案：ABD/);
+  assert.doesNotMatch(text, /我的答案/);
+});
+
+test("OCR normalize rewrites common OCR mark artifacts and drops noise lines", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "多项选择题",
+      "8 理利能力",
+      "v 偿债能力",
+      "x 营运能力",
+      "v 成长能力",
+      "v EEE",
+      "v A",
+      "| 解析",
+      "本题考查沃尔评分法。",
+    ].join("\n"),
+  );
+
+  assert.match(text, /A\.\s*理利能力/);
+  assert.match(text, /B\.\s*偿债能力/);
+  assert.match(text, /C\.\s*营运能力/);
+  assert.match(text, /D\.\s*成长能力/);
+  assert.doesNotMatch(text, /\bEEE\b/);
+  assert.match(text, /^解析$/m);
+});
+
+test("OCR normalize rebuilds missing options from explanation phrases", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "20:58                   Hel 67",
+      "斯尔免费题库",
+      "(多项选择题 )            内标记 | 人@ 设置",
+      "12,",
+      "现代所使用的沃尔评分法相较于原来已经有了很大的",
+      "变化,它认为企业财务评价的内容应当包括 (",
+      ") 。",
+      "8 理利能力",
+      "解析",
+      "",
+      "参考答案：ABD答案解析",
+      "",
+      "本题考查沃尔评分法。现代社会与沃尔的时代相比,已有",
+      "很大变化。一般认为企业财务评价的内容首先是盈利能",
+      "力,其次是偿债能力,最后是成长能力,选项ABD当选、",
+      "选项C不当选。",
+    ].join("\n"),
+  );
+
+  assert.match(text, /A\.\s*盈利能力/);
+  assert.match(text, /B\.\s*偿债能力/);
+  assert.match(text, /C\.\s*(?:（OCR未识别）|营运能力)/);
+  assert.match(text, /D\.\s*成长能力/);
+  assert.match(text, /参考答案[:：]ABD/);
+  assert.match(text, /答案解析/);
+  assert.doesNotMatch(text, /斯尔免费题库/);
+  assert.doesNotMatch(text, /Hel 67/);
+  assert.doesNotMatch(text, /内标记/);
+});

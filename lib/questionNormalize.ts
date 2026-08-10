@@ -19,6 +19,8 @@ export type NormalizedQuestionInput = {
 const CHOICE_ID_RE = /[A-H]/;
 const INLINE_OPTION_MARKER_RE =
   /(^|[\n\r\t ]+)(?:(?:\(\s*([A-Ha-h])\s*\))|([A-Ha-h])[.．、:：)）])\s*/g;
+const MARK_OPTION_LINE_RE =
+  /^\s*(?:[√✓✔☑ⅤⅴvVyYＶ×✕✗✘ｘxXＸ]\s*[)）．．、:：|｜]?|[80Oo○●■□▪▫]\s+)([\u4e00-\u9fff].*?)\s*$/u;
 
 export function normalizeQuestionInput(input: NewQuestionInput): NormalizedQuestionInput {
   const type = isQuestionType(input.type) ? input.type : inferQuestionType(input);
@@ -101,6 +103,10 @@ function normalizeOptions(type: QuestionType, options: OptionItem[]): OptionItem
 }
 
 function extractInlineChoiceOptions(stem: string): { stem: string; options: OptionItem[] } | null {
+  return extractLetterChoiceOptions(stem) ?? extractMarkChoiceOptions(stem);
+}
+
+function extractLetterChoiceOptions(stem: string): { stem: string; options: OptionItem[] } | null {
   const normalized = stem.normalize("NFKC");
   const markers = Array.from(normalized.matchAll(INLINE_OPTION_MARKER_RE), (match) => ({
     id: (match[2] ?? match[3] ?? "").toUpperCase(),
@@ -129,8 +135,51 @@ function extractInlineChoiceOptions(stem: string): { stem: string; options: Opti
   };
 }
 
+function extractMarkChoiceOptions(stem: string): { stem: string; options: OptionItem[] } | null {
+  const normalized = stem.normalize("NFKC");
+  const lines = normalized.split(/\n/);
+  const optionIndexes: number[] = [];
+
+  for (let index = 0; index < lines.length; index += 1) {
+    if (MARK_OPTION_LINE_RE.test(lines[index])) {
+      optionIndexes.push(index);
+    }
+  }
+
+  if (optionIndexes.length < 2) return null;
+
+  // Require a contiguous block so random √ marks in explanations are ignored.
+  const first = optionIndexes[0];
+  const last = optionIndexes[optionIndexes.length - 1];
+  if (last - first + 1 !== optionIndexes.length) return null;
+  if (optionIndexes.length > 8) return null;
+
+  const options = optionIndexes
+    .map((lineIndex, optionIndex) => {
+      const match = lines[lineIndex].match(MARK_OPTION_LINE_RE);
+      const text = trimInlineOptionTail((match?.[1] ?? "").trim());
+      return {
+        id: String.fromCharCode(65 + optionIndex),
+        text,
+      };
+    })
+    .filter((option) => option.text);
+
+  if (options.length < 2) return null;
+
+  const stemLines = [
+    ...lines.slice(0, first),
+    ...lines.slice(last + 1).filter((line) => !/^\s*(?:正确答案|参考答案|我的答案|答案|解析)/u.test(line)),
+  ];
+
+  return {
+    stem: stemLines.join("\n").trim() || stem.trim(),
+    options,
+  };
+}
+
 function trimInlineOptionTail(value: string): string {
-  return value.replace(/\s*(?:正确答案|参考答案|答案|解析)[:：].*$/s, "").trim();
+  return value.replace(/\s*(?:正确答案|参考答案|我的答案|答案|解析)[:：].*$/s, "").trim();
 }
 
 function normalizeAnswers(type: QuestionType, answers: string[]): string[] {
@@ -166,12 +215,17 @@ function normalizeChoiceId(value: string): string | null {
 }
 
 function splitAnswerText(value: string): string[] {
-  const clean = value
+  const preferred = value
     .normalize("NFKC")
+    .replace(
+      /参考答案\s*[:：]?\s*([A-Ha-h](?:\s*[、,，]?\s*[A-Ha-h]){0,7})\s*(?:我的答案\s*[:：]?.*)?$/u,
+      "$1",
+    )
+    .replace(/我的答案\s*[:：]?.*$/u, " ")
     .replace(/正确答案|参考答案|答案|选项|选择|应选|为|[:：]/g, " ")
     .trim();
-  if (!clean) return [];
-  return clean.split(/[\s,，、;；/|]+|和|及|与|或/).filter(Boolean);
+  if (!preferred) return [];
+  return preferred.split(/[\s,，、;；/|]+|和|及|与|或/).filter(Boolean);
 }
 
 function extractChoiceAnswers(value: string): string[] {
@@ -222,6 +276,8 @@ function stripOptionPrefix(text: string, id: string): string {
   const clean = text.normalize("NFKC").trim();
   const escapedId = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return clean
+    .replace(/^[√✓✔☑ⅤⅴvVyYＶ×✕✗✘ｘxXＸ]\s*[)）．．、:：|｜]?\s*/u, "")
+    .replace(/^[80Oo○●■□▪▫]\s+(?=[\u4e00-\u9fff])/u, "")
     .replace(new RegExp(`^[(（]\\s*${escapedId}\\s*[)）]\\s*`, "i"), "")
     .replace(new RegExp(`^${escapedId}[)）][.．、:：\\s]*`, "i"), "")
     .replace(new RegExp(`^${escapedId}[.．、:：\\s]+`, "i"), "");

@@ -16,6 +16,38 @@ die() {
   exit 1
 }
 
+for arg in "$@"; do
+  case "$arg" in
+    --no-backup|--skip-backup)
+      BACKUP_BEFORE_UPDATE=0
+      ;;
+    --backup)
+      BACKUP_BEFORE_UPDATE=1
+      ;;
+    -h|--help)
+      cat <<'EOF'
+用法: bash scripts/cloudflare-update.sh [选项]
+
+选项:
+  --no-backup, --skip-backup  跳过更新前 D1 SQL 备份（更快）
+  --backup                    强制先备份（默认行为）
+  -h, --help                  显示帮助
+
+快捷命令:
+  npm run update              更新前先备份 SQL
+  npm run update:quick        跳过 SQL 备份后更新
+
+也可用环境变量:
+  BACKUP_BEFORE_UPDATE=0 npm run update
+EOF
+      exit 0
+      ;;
+    *)
+      die "未知参数: $arg（可用 --no-backup）"
+      ;;
+  esac
+done
+
 load_env_file() {
   if [[ -f "$ENV_FILE" ]]; then
     set -a
@@ -54,6 +86,8 @@ if [[ "$BACKUP_BEFORE_UPDATE" != "0" ]]; then
   backup_file="backups/error-bank-$(date +%Y%m%d-%H%M%S).sql"
   log "更新前导出 D1 备份: $backup_file"
   npx wrangler d1 export "$CLOUDFLARE_D1_DATABASE_NAME" --remote --skip-confirmation --output="$backup_file"
+else
+  log "已跳过更新前 D1 备份（--no-backup）"
 fi
 
 log "运行 lint"

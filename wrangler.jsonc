@@ -6,6 +6,10 @@
     "nodejs_compat"
   ],
   "main": "./worker/index.ts",
+  // Place Worker near Gemini API so edge colo (e.g. HKG) is not used for outbound Google calls.
+  "placement": {
+    "hostname": "generativelanguage.googleapis.com"
+  },
   "assets": {
     "directory": "dist/client",
     "not_found_handling": "none",
@@ -13,5 +17,8 @@
   },
   "images": {
     "binding": "IMAGES"
+  },
+  "ai": {
+    "binding": "AI"
   }
 }

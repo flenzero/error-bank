@@ -14,11 +14,10 @@ const WORKER_VAR_NAMES = [
   "AI_PROVIDER",
   "AI_TEXT_PROVIDER",
   "AI_IMAGE_PROVIDER",
-  "DEEPSEEK_API_KEY",
   "DEEPSEEK_BASE_URL",
   "DEEPSEEK_MODEL",
-  "OPENAI_API_KEY",
   "OPENAI_MODEL",
+  "GEMINI_MODEL",
 ] as const;
 
 function getD1DatabaseConfig(binding: string) {
@@ -43,6 +42,10 @@ function getWorkerVars() {
 const localBindingConfig = {
   main: "./worker/index.ts",
   vars: getWorkerVars(),
+  // Keep Gemini calls out of blocked Cloudflare colos (e.g. HKG).
+  placement: {
+    hostname: "generativelanguage.googleapis.com",
+  },
   routes: process.env.CLOUDFLARE_WORKER_CUSTOM_DOMAIN
     ? [
         {
@@ -51,6 +54,9 @@ const localBindingConfig = {
         },
       ]
     : [],
+  ai: {
+    binding: "AI",
+  },
   d1_databases: d1
     ? [getD1DatabaseConfig(d1)]
     : [],

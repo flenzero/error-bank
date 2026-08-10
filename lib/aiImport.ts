@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import type { NewQuestionInput } from "./types";
 import { normalizeQuestionInput } from "./db";
-import { getAIConfig } from "./aiConfig";
+import { getAIConfig, resolveWorkerEnv } from "./aiConfig";
+import { normalizeOcrImportText } from "./ocrImportNormalize";
 import { recognizeStructuredEssayQuestions } from "./structuredEssayImport";
 
 type ImportedQuestionsPayload = {
@@ -85,10 +86,7 @@ const IMPORT_SCHEMA = {
 const TEXT_IMPORT_MAX_TOKENS = 12000;
 
 export async function recognizeQuestionsFromImages(files: File[]): Promise<NewQuestionInput[]> {
-  const aiConfig = getAIConfig({
-    ...(env as Record<string, string | undefined>),
-    ...process.env,
-  });
+  const aiConfig = getAIConfig(resolveWorkerEnv(env as Record<string, string | undefined>));
 
   if (aiConfig.imageProvider === "deepseek") {
     throw new Error(
@@ -157,7 +155,7 @@ export async function recognizeQuestionsFromText(
   rawText: string,
   context: TextImportContext = {},
 ): Promise<NewQuestionInput[]> {
-  const text = rawText.trim();
+  const text = normalizeOcrImportText(rawText);
   if (text.length < 10) {
     throw new Error("请粘贴 OCR 后的题目文字。");
   }
@@ -167,10 +165,7 @@ export async function recognizeQuestionsFromText(
     return structuredEssayQuestions.map((question) => normalizeQuestionInput(question));
   }
 
-  const aiConfig = getAIConfig({
-    ...(env as Record<string, string | undefined>),
-    ...process.env,
-  });
+  const aiConfig = getAIConfig(resolveWorkerEnv(env as Record<string, string | undefined>));
 
   if (aiConfig.textProvider !== "deepseek") {
     throw new Error("当前文字导入只接入了 DeepSeek，请把 textProvider 配置为 deepseek。");
@@ -220,9 +215,13 @@ export async function recognizeQuestionsFromText(
               "如果看到单选题、多选题、判断题、大题、案例题、计算题等章节标题，应把它作为后续题目的题型线索，直到新的题型标题出现。",
               "案例题、简答题、综合题、计算分析题等大题：通常按“第 N 题”作为一条 essay；同一道大题下面的 1-1、1-2、（1）（2）等小问不要拆成多道题，应保留在同一道题的 stem 中；answer[0] 汇总该大题所有小问的参考答案。",
               "选择题选项可能是 A/B/C/D 分行，也可能挤在同一行；请尽量拆成 options。判断题统一使用“正确/错误”两个选项。",
+              "题库 App 截图常见：选项没有印刷 A/B/C/D，而是用 √/✓/✔、×/✕/✗，或 OCR 误识别成的 v/V/x/8 等符号开头；请按从上到下顺序依次映射为 A、B、C、D…，options.text 只保留选项正文。",
+              "若 OCR 把选项正文识别残缺、漏行或乱码，但解析出现“首先是…其次是…最后是…”或“选项X不当选”，请据此重建 options：正确项按字母顺序对应这些短语；解析未给出正文的干扰项可填“（OCR未识别）”，不要丢掉该字母。",
+              "若文本里已有预处理生成的 A./B./C./D. 选项行，直接采用；仍无法得到至少 2 个有效选项时才跳过。",
               "选择题的 options.id 必须只使用 A/B/C/D/E/F/G/H，不能带句点、括号、顿号或其他文字；options.text 只放选项正文，不要重复 A. 或（A）。",
               "选择题的 answer 必须是数组。单选题例如 [\"A\"]；多选题必须拆成 [\"A\",\"C\"]，不要写成 [\"AC\"]、[\"A、C\"] 或 [\"答案：A、C\"]。",
-              "答案、解析、知识点可能在题目后方，也可能写成“答案：”“正确答案：”“解析：”。题干不要包含答案或解析。",
+              "答案优先取“参考答案”“正确答案”“答案”；若同时出现“我的答案”，一律忽略“我的答案”，不要把用户错选写入 answer。",
+              "答案、解析、知识点可能在题目后方，也可能写成“答案：”“正确答案：”“参考答案：”“解析：”。题干不要包含答案或解析。",
               "只跳过缺少题干、缺少选择题选项、缺少客观题答案等无法入库的题目；不要跳过已经具备题干、选项和答案的完整题。",
               "不要猜缺失答案。不要合并相邻题目。不要把同一道题重复输出。",
             ].join("\n"),

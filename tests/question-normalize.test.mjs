@@ -130,6 +130,34 @@ test("choice import extracts inline options when AI leaves them in the stem", as
   ]);
 });
 
+test("choice import extracts checkmark style options from stem", async () => {
+  const { normalizeQuestionInput } = await importQuestionNormalize();
+  const question = normalizeQuestionInput({
+    type: "multiple",
+    category: "财管",
+    stem: [
+      "企业财务评价的内容应当包括（ ）。",
+      "√ 盈利能力",
+      "√ 偿债能力",
+      "× 营运能力",
+      "√ 成长能力",
+    ].join("\n"),
+    options: [],
+    answer: ["参考答案：ABD 我的答案：ABCD"],
+    explanation: "选项ABD当选。",
+    source: "ai",
+  });
+
+  assert.equal(question.stem.normalize("NFKC"), "企业财务评价的内容应当包括( )。");
+  assert.deepEqual(question.options, [
+    { id: "A", text: "盈利能力" },
+    { id: "B", text: "偿债能力" },
+    { id: "C", text: "营运能力" },
+    { id: "D", text: "成长能力" },
+  ]);
+  assert.deepEqual(question.answer, ["A", "B", "D"]);
+});
+
 test("judge import keeps yes and no style answers", async () => {
   const { normalizeQuestionInput } = await importQuestionNormalize();
   const correct = normalizeQuestionInput({
