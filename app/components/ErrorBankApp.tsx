@@ -50,6 +50,8 @@ import {
   IMPORT_IMAGE_TARGET_BYTES,
   MAX_IMPORT_IMAGE_BATCH_BYTES,
   MAX_IMPORT_IMAGE_BYTES,
+  MAX_IMPORT_IMAGE_SELECTION,
+  QUESTION_COMMIT_BATCH_SIZE,
 } from "@/lib/imageImportLimits";
 import {
   ACCEPTED_IMPORT_DOCUMENT_TYPES,
@@ -181,6 +183,7 @@ export function ErrorBankApp() {
   const [importItems, setImportItems] = useState<ImportItem[]>([]);
   const [importOcrText, setImportOcrText] = useState("");
   const [importBusy, setImportBusy] = useState(false);
+  const [importCommitBusy, setImportCommitBusy] = useState(false);
   const [compareSheetOpen, setCompareSheetOpen] = useState(false);
   const [compareLeftBankId, setCompareLeftBankId] = useState("");
   const [compareRightBankId, setCompareRightBankId] = useState("");
@@ -822,6 +825,12 @@ export function ErrorBankApp() {
         return;
       }
 
+      if (selectedFiles.length > MAX_IMPORT_IMAGE_SELECTION) {
+        setImportFiles([]);
+        setNotice(`单次最多选择 ${MAX_IMPORT_IMAGE_SELECTION} 张图片。`);
+        return;
+      }
+
       setImportSourceFiles(selectedFiles);
       let compressedCount = 0;
       const compressedFiles = await mapWithConcurrency(
@@ -897,19 +906,29 @@ export function ErrorBankApp() {
   }
 
   async function commitImportItems() {
-    if (!activeBankId) return;
+    if (!activeBankId || importCommitBusy) return;
     const selected = importItems
       .filter((item) => item.selected)
       .map((item) => item.question);
     if (selected.length === 0) return;
 
-    const batchSize = 25;
+    const batchSize = QUESTION_COMMIT_BATCH_SIZE;
+    const totalBatches = Math.ceil(selected.length / batchSize);
     let insertedTotal = 0;
     let skippedTotal = 0;
 
+    setImportCommitBusy(true);
+    setNotice("");
+
     try {
       for (let index = 0; index < selected.length; index += batchSize) {
+        const batchNumber = Math.floor(index / batchSize) + 1;
         const batch = selected.slice(index, index + batchSize);
+        setNotice(
+          totalBatches > 1
+            ? `正在添加第 ${batchNumber} / ${totalBatches} 批，每批最多 ${batchSize} 道题…`
+            : `正在添加 ${batch.length} 道题…`,
+        );
         const data = await api<{ inserted: Question[]; skipped: unknown[] }>(
           `/api/banks/${activeBankId}/questions`,
           {
@@ -933,6 +952,8 @@ export function ErrorBankApp() {
       setNotice(`已添加 ${insertedTotal} 道题，跳过 ${skippedTotal} 道重复题。`);
     } catch (error) {
       setNotice(toMessage(error));
+    } finally {
+      setImportCommitBusy(false);
     }
   }
 
@@ -1158,14 +1179,18 @@ export function ErrorBankApp() {
           items={importItems}
           ocrText={importOcrText}
           busy={importBusy}
+          commitBusy={importCommitBusy}
           onMode={changeImportMode}
           onFiles={(files) => void prepareImportFiles(files)}
           onDocumentFiles={prepareDocumentFiles}
           onRawText={setImportRawText}
           onItems={setImportItems}
           onRecognize={() => void recognizeActiveImport()}
-          onCommit={commitImportItems}
-          onClose={() => setImportSheetOpen(false)}
+          onCommit={() => void commitImportItems()}
+          onClose={() => {
+            if (importBusy || importCommitBusy) return;
+            setImportSheetOpen(false);
+          }}
         />
       ) : null}
 
@@ -1830,6 +1855,7 @@ function ImportSheet(props: {
   items: ImportItem[];
   ocrText: string;
   busy: boolean;
+  commitBusy: boolean;
   onMode: (mode: ImportMode) => void;
   onFiles: (files: File[]) => void;
   onDocumentFiles: (files: File[]) => void;
@@ -1839,8 +1865,11 @@ function ImportSheet(props: {
   onCommit: () => void;
   onClose: () => void;
 }) {
+  const blocked = props.busy || props.commitBusy;
   const selectedCount = props.items.filter((item) => item.selected).length;
   const duplicateCount = props.items.filter((item) => item.duplicate).length;
+  const commitBatchCount =
+    selectedCount > 0 ? Math.ceil(selectedCount / QUESTION_COMMIT_BATCH_SIZE) : 0;
   const imageTotalBytes = props.imageFiles.reduce((sum, file) => sum + file.size, 0);
   const imageBatchCount =
     props.imageFiles.length > 0 ? buildImportFileBatches(props.imageFiles).length : 0;
@@ -1868,6 +1897,7 @@ function ImportSheet(props: {
         <div className="import-mode-segment" role="tablist" aria-label="导入方式">
           <button
             className={props.mode === "images" ? "active" : ""}
+            disabled={blocked}
             onClick={() => props.onMode("images")}
             aria-label="图片导入"
           >
@@ -1876,6 +1906,7 @@ function ImportSheet(props: {
           </button>
           <button
             className={props.mode === "documents" ? "active" : ""}
+            disabled={blocked}
             onClick={() => props.onMode("documents")}
           >
             <FileUp size={17} />
@@ -1883,6 +1914,7 @@ function ImportSheet(props: {
           </button>
           <button
             className={props.mode === "text" ? "active" : ""}
+            disabled={blocked}
             onClick={() => props.onMode("text")}
           >
             <TextCursorInput size={17} />
@@ -1896,7 +1928,9 @@ function ImportSheet(props: {
             <span>{props.imageFiles.length > 0 ? `${props.imageFiles.length} 张图片` : "选择图片"}</span>
             {props.imageFiles.length > 0 ? (
               <small>{formatBytes(imageTotalBytes)} · {imageBatchCount} 批</small>
-            ) : null}
+            ) : (
+              <small>最多 {MAX_IMPORT_IMAGE_SELECTION} 张</small>
+            )}
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
@@ -1943,7 +1977,7 @@ function ImportSheet(props: {
         <button
           className="primary-button wide"
           onClick={props.onRecognize}
-          disabled={props.busy || !hasImportInput}
+          disabled={blocked || !hasImportInput}
         >
           {props.busy ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
           {recognizeLabel}
@@ -1961,6 +1995,7 @@ function ImportSheet(props: {
             <div className="import-toolbar">
               <button
                 className="ghost-button"
+                disabled={blocked}
                 onClick={() =>
                   props.onItems(
                     props.items.map((item) => ({ ...item, selected: !item.duplicate })),
@@ -1972,6 +2007,7 @@ function ImportSheet(props: {
               </button>
               <button
                 className="ghost-button"
+                disabled={blocked}
                 onClick={() =>
                   props.onItems(props.items.map((item) => ({ ...item, selected: false })))
                 }
@@ -1994,6 +2030,7 @@ function ImportSheet(props: {
                     <input
                       type="checkbox"
                       checked={item.selected}
+                      disabled={blocked}
                       onChange={(event) =>
                         props.onItems(
                           props.items.map((current) =>
@@ -2030,9 +2067,17 @@ function ImportSheet(props: {
                 </article>
               ))}
             </section>
-            <button className="primary-button wide" onClick={props.onCommit} disabled={selectedCount === 0}>
-              <Save size={18} />
-              添加选中题目
+            <button
+              className="primary-button wide"
+              onClick={props.onCommit}
+              disabled={selectedCount === 0 || blocked}
+            >
+              {props.commitBusy ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
+              {props.commitBusy
+                ? "正在分批添加…"
+                : commitBatchCount > 1
+                  ? `添加选中题目（${commitBatchCount} 批）`
+                  : "添加选中题目"}
             </button>
           </>
         ) : null}
