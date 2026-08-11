@@ -67,8 +67,8 @@ import {
   formatTextPages,
   type ImportTextPage,
 } from "@/lib/importTextBatches";
+import { runBrowserOcr } from "@/lib/browserPaddleOcr";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
-import { detectOptionStrips, mergeOptionStripTexts } from "@/lib/optionStripDetect";
 import { findDuplicateQuestion, questionComparisonText } from "@/lib/text";
 import {
   QUESTION_TYPE_LABEL,
@@ -655,7 +655,7 @@ export function ErrorBankApp() {
           await recognizeImagesWithVisionOcr(activeBankId, batches, capability);
         } catch (error) {
           const reason = shortenNotice(toMessage(error));
-          setNotice(`视觉识别失败，改用本地增强 OCR${reason ? `（${reason}）` : ""}`);
+          setNotice(`视觉识别失败，改用本地 Paddle OCR${reason ? `（${reason}）` : ""}`);
           await recognizeImagesWithBrowserOcr(activeBankId);
         }
         return;
@@ -749,9 +749,9 @@ export function ErrorBankApp() {
 
   async function recognizeImagesWithBrowserOcr(bankId: string) {
     const sourceFiles = importSourceFiles.length > 0 ? importSourceFiles : importFiles;
-    setNotice("正在加载 OCR 引擎，首次使用会下载中文识别模型。");
+    setNotice("正在加载 PaddleOCR，首次使用会下载 PP-OCRv6 small 模型。");
     const pages = await runBrowserOcr(sourceFiles, setNotice);
-    await recognizeTextPages(bankId, pages, "图片", "OCR 完成，正在用 DeepSeek 解析");
+    await recognizeTextPages(bankId, pages, "图片", "本地 OCR 完成，正在用 DeepSeek 解析");
   }
 
   async function recognizeImportDocuments() {
@@ -3030,218 +3030,6 @@ function isImportConfigurationError(message: string): boolean {
 function summarizeFailedBatches(failedBatches: string[]): string {
   if (failedBatches.length <= 2) return failedBatches.join("；");
   return `${failedBatches.slice(0, 2).join("；")}；另有 ${failedBatches.length - 2} 批失败。`;
-}
-
-async function runBrowserOcr(
-  files: File[],
-  onProgress: (message: string) => void,
-): Promise<ImportTextPage[]> {
-  const tesseractModule = (await import("tesseract.js")) as typeof import("tesseract.js") & {
-    default?: typeof import("tesseract.js");
-  };
-  const createWorker =
-    tesseractModule.createWorker ?? tesseractModule.default?.createWorker;
-  if (!createWorker) {
-    throw new Error("OCR 引擎加载失败。");
-  }
-
-  // PSM 4/6 for full page; PSM 7 for single option strips.
-  const ocrPasses: Array<{ label: string; psm: string }> = [
-    { label: "版面", psm: "4" },
-    { label: "细读", psm: "6" },
-  ];
-
-  let activeFileIndex = 0;
-  let activePassLabel = ocrPasses[0].label;
-  const worker = await createWorker("chi_sim+eng", 1, {
-    logger: (message) => {
-      const percent = Math.max(0, Math.min(100, Math.round((message.progress ?? 0) * 100)));
-      if (message.status === "recognizing text") {
-        onProgress(
-          `正在 OCR 第 ${activeFileIndex + 1} / ${files.length} 张（${activePassLabel} ${percent}%）。`,
-        );
-      } else if (message.status) {
-        onProgress(`正在准备 OCR：${message.status} ${percent}%`);
-      }
-    },
-  });
-
-  try {
-    const pages: ImportTextPage[] = [];
-    for (const [index, file] of files.entries()) {
-      activeFileIndex = index;
-      onProgress(`正在预处理第 ${index + 1} / ${files.length} 张截图。`);
-      const prepared = await prepareQuizScreenshotForOcr(file);
-
-      const passTexts: string[] = [];
-      for (const pass of ocrPasses) {
-        activePassLabel = pass.label;
-        onProgress(`正在 OCR 第 ${index + 1} / ${files.length} 张（${pass.label}）。`);
-        await worker.setParameters({
-          preserve_interword_spaces: "1",
-          user_defined_dpi: "300",
-          tessedit_pageseg_mode: pass.psm,
-        });
-        const result = await worker.recognize(prepared.fullImage);
-        passTexts.push(result.data.text ?? "");
-      }
-
-      let bestText = pickBestOcrText(passTexts);
-
-      if (prepared.optionStrips.length >= 2) {
-        activePassLabel = "选项";
-        const stripTexts: string[] = [];
-        await worker.setParameters({
-          preserve_interword_spaces: "1",
-          user_defined_dpi: "300",
-          tessedit_pageseg_mode: "7",
-        });
-        for (const [stripIndex, strip] of prepared.optionStrips.entries()) {
-          onProgress(
-            `正在 OCR 第 ${index + 1} / ${files.length} 张选项 ${stripIndex + 1}/${prepared.optionStrips.length}。`,
-          );
-          const result = await worker.recognize(strip);
-          stripTexts.push(result.data.text ?? "");
-        }
-        bestText = mergeOptionStripTexts(bestText, stripTexts);
-      }
-
-      pages.push({
-        fileName: file.name,
-        text: cleanupOcrText(bestText),
-      });
-    }
-    return pages;
-  } finally {
-    await worker.terminate();
-  }
-}
-
-function cleanupOcrText(text: string): string {
-  return normalizeOcrImportText(text);
-}
-
-function pickBestOcrText(candidates: string[]): string {
-  const ranked = candidates
-    .map((text) => ({ text, score: scoreOcrText(text) }))
-    .sort((left, right) => right.score - left.score);
-  return ranked[0]?.text ?? "";
-}
-
-function scoreOcrText(text: string): number {
-  const normalized = text.normalize("NFKC");
-  const cjk = (normalized.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  const answers = /参考答案|正确答案|答案\s*[:：]/.test(normalized) ? 40 : 0;
-  const explanation = /答案解析|解析/.test(normalized) ? 20 : 0;
-  const shortOptions = (normalized.match(/(?:^|\n)[√✓✔×✕vVxX8]\s*[\u4e00-\u9fff]{2,}/g) ?? [])
-    .length;
-  const letterOptions = (normalized.match(/(?:^|\n)[A-H][.．、]/g) ?? []).length;
-  return cjk + answers + explanation + shortOptions * 25 + letterOptions * 20;
-}
-
-async function prepareQuizScreenshotForOcr(file: File): Promise<{
-  fullImage: Blob;
-  optionStrips: Blob[];
-}> {
-  const image = await loadImage(file);
-  try {
-    const sourceWidth = image.naturalWidth || image.width;
-    const sourceHeight = image.naturalHeight || image.height;
-    if (sourceWidth < 8 || sourceHeight < 8) {
-      throw new Error(`图片 ${file.name} 尺寸无效。`);
-    }
-
-    // Crop phone chrome, then upscale small screenshots for Tesseract.
-    const cropTop = Math.round(sourceHeight * 0.07);
-    const cropBottom = Math.round(sourceHeight * 0.05);
-    const cropLeft = Math.round(sourceWidth * 0.02);
-    const cropRight = Math.round(sourceWidth * 0.02);
-    const croppedWidth = Math.max(1, sourceWidth - cropLeft - cropRight);
-    const croppedHeight = Math.max(1, sourceHeight - cropTop - cropBottom);
-    const scale = Math.min(2.4, Math.max(1.35, 1400 / croppedWidth));
-    const width = Math.max(1, Math.round(croppedWidth * scale));
-    const height = Math.max(1, Math.round(croppedHeight * scale));
-
-    const colorCanvas = document.createElement("canvas");
-    colorCanvas.width = width;
-    colorCanvas.height = height;
-    const colorContext = colorCanvas.getContext("2d", { willReadFrequently: true });
-    if (!colorContext) throw new Error("浏览器无法预处理 OCR 图片。");
-
-    colorContext.fillStyle = "#ffffff";
-    colorContext.fillRect(0, 0, width, height);
-    colorContext.imageSmoothingEnabled = true;
-    colorContext.imageSmoothingQuality = "high";
-    colorContext.drawImage(
-      image,
-      cropLeft,
-      cropTop,
-      croppedWidth,
-      croppedHeight,
-      0,
-      0,
-      width,
-      height,
-    );
-
-    const colorData = colorContext.getImageData(0, 0, width, height);
-    const strips = detectOptionStrips(colorData.data, width, height);
-    const optionStrips: Blob[] = [];
-    for (const strip of strips) {
-      const stripCanvas = document.createElement("canvas");
-      const stripWidth = Math.max(1, width - Math.round(width * 0.08));
-      stripCanvas.width = stripWidth;
-      stripCanvas.height = Math.max(1, strip.height);
-      const stripContext = stripCanvas.getContext("2d", { willReadFrequently: true });
-      if (!stripContext) continue;
-      stripContext.fillStyle = "#ffffff";
-      stripContext.fillRect(0, 0, stripCanvas.width, stripCanvas.height);
-      // Skip left icon area so Tesseract focuses on option Chinese text.
-      const sourceX = Math.round(width * 0.12);
-      stripContext.drawImage(
-        colorCanvas,
-        sourceX,
-        strip.y,
-        stripWidth,
-        strip.height,
-        0,
-        0,
-        stripWidth,
-        strip.height,
-      );
-      const stripData = stripContext.getImageData(0, 0, stripCanvas.width, stripCanvas.height);
-      enhanceOcrImageData(stripData.data);
-      stripContext.putImageData(stripData, 0, 0);
-      optionStrips.push(await canvasToPngBlob(stripCanvas));
-    }
-
-    enhanceOcrImageData(colorData.data);
-    colorContext.putImageData(colorData, 0, 0);
-    const fullImage = await canvasToPngBlob(colorCanvas);
-    return { fullImage, optionStrips };
-  } finally {
-    URL.revokeObjectURL(image.src);
-  }
-}
-
-function enhanceOcrImageData(data: Uint8ClampedArray) {
-  for (let index = 0; index < data.length; index += 4) {
-    const gray = 0.299 * data[index] + 0.587 * data[index + 1] + 0.114 * data[index + 2];
-    // Mild contrast stretch keeps light-red wrong-option pills readable as text.
-    const enhanced = Math.max(0, Math.min(255, (gray - 128) * 1.35 + 128));
-    data[index] = enhanced;
-    data[index + 1] = enhanced;
-    data[index + 2] = enhanced;
-  }
-}
-
-function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error("浏览器无法导出 OCR 图片。"));
-    }, "image/png");
-  });
 }
 
 function isSupportedImportDocumentFile(file: File): boolean {

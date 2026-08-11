@@ -83,8 +83,8 @@ npx wrangler secret put DEEPSEEK_API_KEY --name error-bank
 1. **Cloudflare Workers AI 视觉 OCR（默认推荐）**  
    部署配置已绑定 `AI`。重新 `npm run update` 后会自动用 Workers AI（Llama 视觉 + Moondream 回退）识图，再交给 DeepSeek 结构化。只需要你现有的 DeepSeek Key。
 
-2. **浏览器增强 OCR（自动回退）**  
-   视觉识别失败时，会用“选项色块裁剪 + Tesseract”本地识别，再交给 DeepSeek。
+2. **浏览器本地 OCR（自动回退）**  
+   视觉识别失败时，会用浏览器端 PP-OCRv6 small（`ppu-paddle-ocr`）本地识别，并复用选项色块裁剪增强，再交给 DeepSeek。
 
 3. **可选 OpenAI（有 Key 才用）**  
    只有额外配置了 `OPENAI_API_KEY` 且未绑定 Workers AI 时才会用到；不是必需。

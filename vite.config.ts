@@ -84,6 +84,20 @@ export default defineConfig(async () => {
     server: isCodexSeatbeltSandbox
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,
+    // Use ORT's non-bundled build so the ~26MB WASM is fetched from CDN
+    // (ppu-paddle-ocr sets jsDelivr wasmPaths). Bundling it exceeds CF's 25MiB asset limit.
+    resolve: {
+      conditions: ["onnxruntime-web-use-extern-wasm"],
+    },
+    optimizeDeps: {
+      exclude: ["ppu-paddle-ocr", "onnxruntime-web"],
+    },
+    ssr: {
+      external: ["ppu-paddle-ocr", "onnxruntime-web"],
+      resolve: {
+        conditions: ["onnxruntime-web-use-extern-wasm"],
+      },
+    },
     plugins: [
       vinext(),
       sites(),
@@ -91,6 +105,16 @@ export default defineConfig(async () => {
         viteEnvironment: { name: "rsc", childEnvironments: ["ssr"] },
         config: localBindingConfig,
       }),
+      {
+        name: "strip-ort-wasm-assets",
+        generateBundle(_options, bundle) {
+          for (const fileName of Object.keys(bundle)) {
+            if (/\.wasm$/i.test(fileName) && /ort-wasm/i.test(fileName)) {
+              delete bundle[fileName];
+            }
+          }
+        },
+      },
     ],
   };
 });
