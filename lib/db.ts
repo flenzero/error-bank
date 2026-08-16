@@ -363,12 +363,19 @@ export async function updateQuestion(
   if (!existing) throw new Error("题目不存在。");
 
   const normalized = normalizeQuestionInput({ ...input, source: existing.source });
-  const otherQuestions = (await listQuestions(existing.bankId)).filter(
-    (question) => question.id !== questionId,
-  );
-  const duplicate = findDuplicateQuestion(normalized, otherQuestions);
-  if (duplicate) {
-    throw new Error(`发现重复题：${duplicate.stem}`);
+  const nextFingerprint = questionComparisonText(normalized);
+  const currentFingerprint = existing.fingerprint || questionComparisonText(existing);
+
+  // Keep the 90% similarity check for inserts. Updates only reject an exact
+  // duplicate of another question, otherwise similar exam items cannot be edited.
+  if (nextFingerprint !== currentFingerprint) {
+    const otherQuestions = (await listQuestionsForDedup(existing.bankId)).filter(
+      (question) => question.id !== existing.id,
+    );
+    const duplicate = findExactDuplicateQuestion(nextFingerprint, otherQuestions);
+    if (duplicate) {
+      throw new Error(`发现重复题：${duplicate.stem}`);
+    }
   }
 
   const questionContentChanged =
@@ -412,7 +419,7 @@ export async function updateQuestion(
         normalized.note,
         nextAIExplanation,
         nextAIEvidence,
-        questionComparisonText(normalized),
+        nextFingerprint,
         questionId,
       ),
     db
