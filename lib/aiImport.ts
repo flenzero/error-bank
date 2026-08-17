@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import type { NewQuestionInput } from "./types";
 import { normalizeQuestionInput } from "./db";
 import { getAIConfig, resolveWorkerEnv } from "./aiConfig";
+import { buildImportGuidanceText, type ImportGuidance } from "./importGuidance";
 import { normalizeOcrImportText } from "./ocrImportNormalize";
 import { recognizeStructuredEssayQuestions } from "./structuredEssayImport";
 
@@ -27,7 +28,7 @@ type DeepSeekChatResponse = {
   };
 };
 
-type TextImportContext = {
+type TextImportContext = ImportGuidance & {
   memory?: string;
 };
 
@@ -85,7 +86,10 @@ const IMPORT_SCHEMA = {
 
 const TEXT_IMPORT_MAX_TOKENS = 12000;
 
-export async function recognizeQuestionsFromImages(files: File[]): Promise<NewQuestionInput[]> {
+export async function recognizeQuestionsFromImages(
+  files: File[],
+  guidance: ImportGuidance = {},
+): Promise<NewQuestionInput[]> {
   const aiConfig = getAIConfig(resolveWorkerEnv(env as Record<string, string | undefined>));
 
   if (aiConfig.imageProvider === "deepseek") {
@@ -105,6 +109,7 @@ export async function recognizeQuestionsFromImages(files: File[]): Promise<NewQu
       detail: "high",
     })),
   );
+  const guidanceText = buildImportGuidanceText(guidance);
 
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
@@ -122,6 +127,9 @@ export async function recognizeQuestionsFromImages(files: File[]): Promise<NewQu
               type: "input_text",
               text: aiConfig.prompts.imageImport,
             },
+            ...(guidanceText
+              ? [{ type: "input_text", text: guidanceText }]
+              : []),
             ...imageParts,
           ],
         },
@@ -161,7 +169,8 @@ export async function recognizeQuestionsFromText(
   }
 
   const structuredEssayQuestions = recognizeStructuredEssayQuestions(text);
-  if (structuredEssayQuestions.length > 0) {
+  const guidanceText = buildImportGuidanceText(context);
+  if (structuredEssayQuestions.length > 0 && !guidanceText) {
     return structuredEssayQuestions.map((question) => normalizeQuestionInput(question));
   }
 
@@ -177,6 +186,7 @@ export async function recognizeQuestionsFromText(
 
   const memory = cleanupTextImportContext(context.memory ?? "");
   const userContent = [
+    guidanceText,
     memory
       ? [
           "【上一小批记忆】",

@@ -71,6 +71,11 @@ import { runBrowserOcr } from "@/lib/browserPaddleOcr";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
 import { findDuplicateQuestion, questionComparisonText } from "@/lib/text";
 import {
+  IMPORT_EXPECTED_COUNT_MAX,
+  IMPORT_USER_PROMPT_MAX,
+  parseImportGuidance,
+} from "@/lib/importGuidance";
+import {
   QUESTION_TYPE_LABEL,
   QUESTION_TYPES,
   type BankCompareResult,
@@ -191,6 +196,8 @@ export function ErrorBankApp() {
   const [importRawText, setImportRawText] = useState("");
   const [importItems, setImportItems] = useState<ImportItem[]>([]);
   const [importOcrText, setImportOcrText] = useState("");
+  const [importExpectedCount, setImportExpectedCount] = useState("");
+  const [importUserPrompt, setImportUserPrompt] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importCommitBusy, setImportCommitBusy] = useState(false);
   const [compareSheetOpen, setCompareSheetOpen] = useState(false);
@@ -395,6 +402,10 @@ export function ErrorBankApp() {
   }
 
   function openBank(bankId: string) {
+    if (bankId !== activeBankId) {
+      setQuestions([]);
+      setLoadState("loading");
+    }
     setActiveBankId(bankId);
     setScreen("questions");
     setTypeFilter("all");
@@ -685,6 +696,7 @@ export function ErrorBankApp() {
       try {
         const formData = new FormData();
         batch.forEach((file) => formData.append("images", file));
+        appendImportGuidance(formData, recognizedItems.length);
         const data = await api<{ items: ImportItem[] }>(
           `/api/banks/${bankId}/import`,
           {
@@ -749,7 +761,7 @@ export function ErrorBankApp() {
 
   async function recognizeImagesWithBrowserOcr(bankId: string) {
     const sourceFiles = importSourceFiles.length > 0 ? importSourceFiles : importFiles;
-    setNotice("正在加载 PaddleOCR，首次使用会下载 PP-OCRv6 small 模型。");
+    setNotice("正在加载 PaddleOCR，模型会保存在本机，刷新后无需重新下载。");
     const pages = await runBrowserOcr(sourceFiles, setNotice);
     await recognizeTextPages(bankId, pages, "图片", "本地 OCR 完成，正在用 DeepSeek 解析");
   }
@@ -859,7 +871,11 @@ export function ErrorBankApp() {
           `/api/banks/${bankId}/import-text`,
           {
             method: "POST",
-            body: JSON.stringify({ text, memory }),
+            body: JSON.stringify({
+              text,
+              memory,
+              ...importGuidanceFields(recognizedItems.length),
+            }),
           },
         );
         recognizedItems.push(...data.items);
@@ -889,6 +905,27 @@ export function ErrorBankApp() {
       );
     } else {
       setNotice(`识别到 ${mergedItems.length} 道题，${skippedCount} 道疑似重复。`);
+    }
+  }
+
+  function importGuidanceFields(alreadyRecognized = 0) {
+    return parseImportGuidance({
+      expectedCount: importExpectedCount,
+      alreadyRecognized,
+      userPrompt: importUserPrompt,
+    });
+  }
+
+  function appendImportGuidance(formData: FormData, alreadyRecognized = 0) {
+    const guidance = importGuidanceFields(alreadyRecognized);
+    if (guidance.expectedCount) {
+      formData.append("expectedCount", String(guidance.expectedCount));
+    }
+    if (guidance.alreadyRecognized) {
+      formData.append("alreadyRecognized", String(guidance.alreadyRecognized));
+    }
+    if (guidance.userPrompt) {
+      formData.append("userPrompt", guidance.userPrompt);
     }
   }
 
@@ -1274,12 +1311,16 @@ export function ErrorBankApp() {
           rawText={importRawText}
           items={importItems}
           ocrText={importOcrText}
+          expectedCount={importExpectedCount}
+          userPrompt={importUserPrompt}
           busy={importBusy}
           commitBusy={importCommitBusy}
           onMode={changeImportMode}
           onFiles={(files) => void prepareImportFiles(files)}
           onDocumentFiles={prepareDocumentFiles}
           onRawText={setImportRawText}
+          onExpectedCount={setImportExpectedCount}
+          onUserPrompt={setImportUserPrompt}
           onItems={setImportItems}
           onRecognize={() => void recognizeActiveImport()}
           onRecognizeImages={(mode) => void recognizeImportImages(mode)}
@@ -1578,6 +1619,7 @@ function PracticeScreen(props: {
       onBack={props.onBack}
     >
       <QuestionStage
+        key={question.id}
         question={question}
         answer={props.answer}
         reveal={props.revealed}
@@ -1608,7 +1650,11 @@ function PracticeScreen(props: {
               )}
               <span>{question.type === "essay" ? "参考答案" : correct ? "回答正确" : "回答错误"}</span>
             </div>
-            <AnswerPanel question={question} onQuestionUpdated={props.onQuestionUpdated} />
+            <AnswerPanel
+              key={question.id}
+              question={question}
+              onQuestionUpdated={props.onQuestionUpdated}
+            />
             <button className="primary-button wide" onClick={props.onNext}>
               <ChevronRight size={18} />
               {props.index + 1 >= props.questions.length ? "完成" : "下一题"}
@@ -1694,6 +1740,7 @@ function ExamScreen(props: {
       onBack={props.onBack}
     >
       <QuestionStage
+        key={question.id}
         question={question}
         answer={props.answers[question.id] ?? []}
         reveal={false}
@@ -1954,12 +2001,16 @@ function ImportSheet(props: {
   rawText: string;
   items: ImportItem[];
   ocrText: string;
+  expectedCount: string;
+  userPrompt: string;
   busy: boolean;
   commitBusy: boolean;
   onMode: (mode: ImportMode) => void;
   onFiles: (files: File[]) => void;
   onDocumentFiles: (files: File[]) => void;
   onRawText: (text: string) => void;
+  onExpectedCount: (value: string) => void;
+  onUserPrompt: (value: string) => void;
   onItems: (items: ImportItem[]) => void;
   onRecognize: () => void;
   onRecognizeImages: (mode: ImageRecognizeMode) => void;
@@ -2085,6 +2136,44 @@ function ImportSheet(props: {
             />
           </label>
         ) : null}
+
+        <div className="import-hints">
+          <label className="import-hint-count">
+            <span>题数</span>
+            <input
+              type="number"
+              min={1}
+              max={IMPORT_EXPECTED_COUNT_MAX}
+              inputMode="numeric"
+              placeholder="自动"
+              value={props.expectedCount}
+              disabled={blocked}
+              aria-label="预计题目数量"
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "") {
+                  props.onExpectedCount("");
+                  return;
+                }
+                const parsed = Number.parseInt(value, 10);
+                if (!Number.isInteger(parsed) || parsed < 1) return;
+                props.onExpectedCount(String(Math.min(parsed, IMPORT_EXPECTED_COUNT_MAX)));
+              }}
+            />
+          </label>
+          <label className="import-hint-prompt">
+            <span>补充要求</span>
+            <textarea
+              rows={2}
+              maxLength={IMPORT_USER_PROMPT_MAX}
+              placeholder="选填，如只要单选题"
+              value={props.userPrompt}
+              disabled={blocked}
+              aria-label="用户补充提示词"
+              onChange={(event) => props.onUserPrompt(event.target.value)}
+            />
+          </label>
+        </div>
 
         {props.mode === "images" ? (
           <div className="import-recognize-actions">
@@ -3174,7 +3263,7 @@ async function api<T = unknown>(url: string, init: RequestInit = {}): Promise<T>
           "Content-Type": "application/json",
           ...(init.headers ?? {}),
         };
-  const response = await fetch(url, { ...init, headers });
+  const response = await fetch(url, { cache: "no-store", ...init, headers });
   const responseText = await response.text();
   const data = parseJsonResponse(responseText);
   if (!response.ok) {

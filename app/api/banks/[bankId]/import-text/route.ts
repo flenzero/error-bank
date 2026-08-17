@@ -1,5 +1,6 @@
 import { normalizeQuestionInput, listQuestions, getBank } from "@/lib/db";
 import { recognizeQuestionsFromText } from "@/lib/aiImport";
+import { parseImportGuidance } from "@/lib/importGuidance";
 import { findDuplicateQuestion } from "@/lib/text";
 import type { NewQuestionInput, Question } from "@/lib/types";
 
@@ -16,11 +17,22 @@ export async function POST(request: Request, context: RouteContext) {
     if (!bank) return Response.json({ error: "题库不存在。" }, { status: 404 });
 
     const body = (await request.json().catch(() => null)) as
-      | { text?: unknown; memory?: unknown }
+      | {
+          text?: unknown;
+          memory?: unknown;
+          expectedCount?: unknown;
+          alreadyRecognized?: unknown;
+          userPrompt?: unknown;
+        }
       | null;
     const text = typeof body?.text === "string" ? body.text : "";
     const memory = typeof body?.memory === "string" ? body.memory : "";
-    const recognized = await recognizeQuestionsFromText(text, { memory });
+    const guidance = parseImportGuidance({
+      expectedCount: body?.expectedCount,
+      alreadyRecognized: body?.alreadyRecognized,
+      userPrompt: body?.userPrompt,
+    });
+    const recognized = await recognizeQuestionsFromText(text, { memory, ...guidance });
     const existingQuestions = await listQuestions(bankId);
     const acceptedInBatch: Question[] = [];
 

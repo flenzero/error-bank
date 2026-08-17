@@ -11,7 +11,10 @@ export async function GET(_: Request, context: RouteContext) {
     const { bankId } = await context.params;
     const bank = await getBank(bankId);
     if (!bank) return Response.json({ error: "题库不存在。" }, { status: 404 });
-    return Response.json({ bank });
+    return Response.json(
+      { bank },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     return jsonError(error);
   }

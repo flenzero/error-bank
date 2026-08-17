@@ -1,5 +1,6 @@
 import { normalizeQuestionInput, listQuestions, getBank } from "@/lib/db";
 import { recognizeQuestionsFromImages } from "@/lib/aiImport";
+import { parseImportGuidance } from "@/lib/importGuidance";
 import {
   formatBytes,
   IMPORT_IMAGE_BATCH_COUNT,
@@ -25,6 +26,11 @@ export async function POST(request: Request, context: RouteContext) {
     const files = formData
       .getAll("images")
       .filter((item): item is File => item instanceof File && item.size > 0);
+    const guidance = parseImportGuidance({
+      expectedCount: formData.get("expectedCount"),
+      alreadyRecognized: formData.get("alreadyRecognized"),
+      userPrompt: formData.get("userPrompt"),
+    });
 
     if (files.length === 0) {
       return Response.json({ error: "请先选择图片。" }, { status: 400 });
@@ -53,7 +59,7 @@ export async function POST(request: Request, context: RouteContext) {
       );
     }
 
-    const recognized = await recognizeQuestionsFromImages(files);
+    const recognized = await recognizeQuestionsFromImages(files, guidance);
     const existingQuestions = await listQuestions(bankId);
     const acceptedInBatch: Question[] = [];
 

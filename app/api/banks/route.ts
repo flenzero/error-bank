@@ -4,7 +4,10 @@ export const runtime = "edge";
 
 export async function GET() {
   try {
-    return Response.json({ banks: await listBanks() });
+    return Response.json(
+      { banks: await listBanks() },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     return jsonError(error);
   }

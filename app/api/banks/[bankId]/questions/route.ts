@@ -15,7 +15,10 @@ export async function GET(request: Request, context: RouteContext) {
       type: url.searchParams.get("type"),
       category: url.searchParams.get("category"),
     });
-    return Response.json({ questions });
+    return Response.json(
+      { questions },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     return jsonError(error);
   }
