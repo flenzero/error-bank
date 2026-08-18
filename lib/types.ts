@@ -49,6 +49,7 @@ export type DuplicateMatch = {
   questionId: string;
   stem: string;
   similarity: number;
+  explanation: string;
 };
 
 export type BankComparePair = {

@@ -14,6 +14,12 @@ export function questionComparisonText(question: Pick<NewQuestionInput, "stem" |
   return normalizeText(`${question.stem}${optionText}`);
 }
 
+export function explanationDiffers(existing?: string, incoming?: string): boolean {
+  const next = (incoming ?? "").trim();
+  if (!next) return false;
+  return next !== (existing ?? "").trim();
+}
+
 export function similarityScore(left: string, right: string): number {
   const a = normalizeText(left);
   const b = normalizeText(right);
@@ -77,7 +83,9 @@ export function filterDuplicateCandidates<
 
 export function findDuplicateQuestion(
   candidate: Pick<NewQuestionInput, "stem" | "options">,
-  existing: Array<Pick<Question, "id" | "stem" | "options" | "fingerprint">>,
+  existing: Array<
+    Pick<Question, "id" | "stem" | "options" | "fingerprint"> & { explanation?: string }
+  >,
   threshold = 0.9,
 ): DuplicateMatch | null {
   const candidateFingerprint = questionComparisonText(candidate);
@@ -96,6 +104,7 @@ export function findDuplicateQuestion(
         questionId: question.id,
         stem: question.stem,
         similarity,
+        explanation: question.explanation ?? "",
       };
     }
   }

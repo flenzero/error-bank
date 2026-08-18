@@ -69,7 +69,7 @@ import {
 } from "@/lib/importTextBatches";
 import { runBrowserOcr } from "@/lib/browserPaddleOcr";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
-import { findDuplicateQuestion, questionComparisonText } from "@/lib/text";
+import { explanationDiffers, findDuplicateQuestion, questionComparisonText } from "@/lib/text";
 import {
   IMPORT_EXPECTED_COUNT_MAX,
   IMPORT_USER_PROMPT_MAX,
@@ -80,6 +80,7 @@ import {
   QUESTION_TYPES,
   type BankCompareResult,
   type Bank,
+  type DuplicateMatch,
   type NewQuestionInput,
   type OptionItem,
   type Question,
@@ -108,12 +109,10 @@ type QuestionDraft = {
 type ImportItem = {
   tempId: string;
   selected: boolean;
+  updateExplanation: boolean;
+  canUpdateExplanation: boolean;
   question: NewQuestionInput;
-  duplicate: null | {
-    questionId: string;
-    stem: string;
-    similarity: number;
-  };
+  duplicate: DuplicateMatch | null;
 };
 
 type ImportCapability = {
@@ -233,7 +232,7 @@ export function ErrorBankApp() {
         categoryFilter === "all" || question.category === categoryFilter;
       const keywordMatches =
         !keyword ||
-        `${question.stem} ${question.explanation} ${question.note} ${question.aiExplanation} ${question.aiEvidence} ${question.category}`
+        `${question.stem} ${question.note} ${question.category}`
           .toLowerCase()
           .includes(keyword);
       return typeMatches && categoryMatches && keywordMatches;
@@ -1025,23 +1024,45 @@ export function ErrorBankApp() {
 
   async function commitImportItems() {
     if (!activeBankId || importCommitBusy) return;
-    const selected = importItems
-      .filter((item) => item.selected)
-      .map((item) => item.question);
-    if (selected.length === 0) return;
+    const selected = importItems.filter((item) => item.selected && !item.duplicate);
+    const explanationUpdates = importItems.filter(
+      (item) => item.updateExplanation && item.canUpdateExplanation && item.duplicate,
+    );
+    if (selected.length === 0 && explanationUpdates.length === 0) return;
 
     const batchSize = QUESTION_COMMIT_BATCH_SIZE;
     const totalBatches = Math.ceil(selected.length / batchSize);
     let insertedTotal = 0;
     let skippedTotal = 0;
+    let updatedTotal = 0;
 
     setImportCommitBusy(true);
     setNotice("");
 
     try {
+      for (const [index, item] of explanationUpdates.entries()) {
+        const existing = questions.find((question) => question.id === item.duplicate?.questionId);
+        if (!existing) continue;
+        setNotice(`正在更新解析 ${index + 1} / ${explanationUpdates.length}…`);
+        const data = await api<{ question: Question }>(`/api/questions/${existing.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            type: existing.type,
+            category: existing.category,
+            stem: existing.stem,
+            options: existing.options,
+            answer: existing.answer,
+            explanation: item.question.explanation ?? "",
+            note: existing.note,
+          } satisfies NewQuestionInput),
+        });
+        mergeUpdatedQuestion(data.question);
+        updatedTotal += 1;
+      }
+
       for (let index = 0; index < selected.length; index += batchSize) {
         const batchNumber = Math.floor(index / batchSize) + 1;
-        const batch = selected.slice(index, index + batchSize);
+        const batch = selected.slice(index, index + batchSize).map((item) => item.question);
         setNotice(
           totalBatches > 1
             ? `正在添加第 ${batchNumber} / ${totalBatches} 批，每批最多 ${batchSize} 道题…`
@@ -1067,9 +1088,19 @@ export function ErrorBankApp() {
       setImportOcrText("");
       await refreshQuestions(activeBankId);
       await refreshBanks();
-      setNotice(`已添加 ${insertedTotal} 道题，跳过 ${skippedTotal} 道重复题。`);
+      const parts: string[] = [];
+      if (insertedTotal > 0 || selected.length > 0) {
+        parts.push(`已添加 ${insertedTotal} 道题`);
+      }
+      if (skippedTotal > 0) parts.push(`跳过 ${skippedTotal} 道重复题`);
+      if (updatedTotal > 0) parts.push(`更新 ${updatedTotal} 道解析`);
+      setNotice(`${parts.join("，") || "没有需要保存的题目"}。`);
     } catch (error) {
       setNotice(toMessage(error));
+      if (updatedTotal > 0) {
+        await refreshQuestions(activeBankId);
+        await refreshBanks();
+      }
     } finally {
       setImportCommitBusy(false);
     }
@@ -1554,7 +1585,7 @@ function QuestionsScreen(props: {
           <input
             value={props.searchText}
             onChange={(event) => props.onSearch(event.target.value)}
-            placeholder="搜索题干、解析、分类"
+            placeholder="搜索题干、分类、笔记"
           />
         </div>
         <TypeSegment value={props.typeFilter} onChange={props.onTypeFilter} counts={props.bank.counts} />
@@ -2020,6 +2051,9 @@ function ImportSheet(props: {
   const blocked = props.busy || props.commitBusy;
   const selectedCount = props.items.filter((item) => item.selected).length;
   const duplicateCount = props.items.filter((item) => item.duplicate).length;
+  const updateCount = props.items.filter((item) => item.updateExplanation && item.canUpdateExplanation)
+    .length;
+  const updateableCount = props.items.filter((item) => item.canUpdateExplanation).length;
   const commitBatchCount =
     selectedCount > 0 ? Math.ceil(selectedCount / QUESTION_COMMIT_BATCH_SIZE) : 0;
   const imageTotalBytes = props.imageFiles.reduce((sum, file) => sum + file.size, 0);
@@ -2240,6 +2274,7 @@ function ImportSheet(props: {
               <span>
                 已选 {selectedCount} / {props.items.length}
                 {duplicateCount > 0 ? `，重复 ${duplicateCount}` : ""}
+                {updateableCount > 0 ? `，解析不同 ${updateableCount}` : ""}
               </span>
             </div>
             <section className="import-list">
@@ -2252,7 +2287,7 @@ function ImportSheet(props: {
                     <input
                       type="checkbox"
                       checked={item.selected}
-                      disabled={blocked}
+                      disabled={blocked || Boolean(item.duplicate)}
                       onChange={(event) =>
                         props.onItems(
                           props.items.map((current) =>
@@ -2286,20 +2321,55 @@ function ImportSheet(props: {
                       相似度 {Math.round(item.duplicate.similarity * 100)}%，疑似重复：{item.duplicate.stem}
                     </p>
                   ) : null}
+                  {item.canUpdateExplanation && item.duplicate ? (
+                    <div className="import-explanation-diff">
+                      <div>
+                        <b>原解析</b>
+                        <p>{item.duplicate.explanation.trim() || "（无）"}</p>
+                      </div>
+                      <div>
+                        <b>新解析</b>
+                        <p>{(item.question.explanation ?? "").trim() || "（无）"}</p>
+                      </div>
+                      <label className="select-line">
+                        <input
+                          type="checkbox"
+                          checked={item.updateExplanation}
+                          disabled={blocked}
+                          onChange={(event) =>
+                            props.onItems(
+                              props.items.map((current) =>
+                                current.tempId === item.tempId
+                                  ? { ...current, updateExplanation: event.target.checked }
+                                  : current,
+                              ),
+                            )
+                          }
+                        />
+                        <span>用新解析更新原题</span>
+                      </label>
+                    </div>
+                  ) : null}
                 </article>
               ))}
             </section>
             <button
               className="primary-button wide"
               onClick={props.onCommit}
-              disabled={selectedCount === 0 || blocked}
+              disabled={(selectedCount === 0 && updateCount === 0) || blocked}
             >
               {props.commitBusy ? <Loader2 className="spin" size={18} /> : <Save size={18} />}
               {props.commitBusy
-                ? "正在分批添加…"
-                : commitBatchCount > 1
-                  ? `添加选中题目（${commitBatchCount} 批）`
-                  : "添加选中题目"}
+                ? selectedCount === 0
+                  ? "正在更新解析…"
+                  : "正在分批添加…"
+                : selectedCount > 0 && updateCount > 0
+                  ? "添加题目并更新解析"
+                  : updateCount > 0
+                    ? `更新 ${updateCount} 道解析`
+                    : commitBatchCount > 1
+                      ? `添加选中题目（${commitBatchCount} 批）`
+                      : "添加选中题目"}
             </button>
           </>
         ) : null}
@@ -2826,32 +2896,49 @@ function CategoryChips(props: {
   value: string;
   onChange: (value: string) => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const showScrollHint = props.categories.length > 2;
+
+  function renderChip(category: string) {
+    const isAll = category === "all";
+    return (
+      <button
+        key={category}
+        className={props.value === category ? "active" : ""}
+        onClick={() => props.onChange(category)}
+      >
+        {isAll ? "全部分类" : category}
+      </button>
+    );
+  }
 
   return (
     <div className="category-block">
       <div className="category-heading">
         <span>知识点</span>
       </div>
-      <div className={showScrollHint ? "category-scroll is-scrollable" : "category-scroll"}>
-        <div className="category-chips" aria-label="知识点筛选">
-          <button
-            className={props.value === "all" ? "active" : ""}
-            onClick={() => props.onChange("all")}
-          >
-            全部分类
-          </button>
-          {props.categories.map((category) => (
-            <button
-              key={category}
-              className={props.value === category ? "active" : ""}
-              onClick={() => props.onChange(category)}
-            >
-              {category}
-            </button>
-          ))}
+      <div className="category-toolbar">
+        <div className={showScrollHint ? "category-scroll is-scrollable" : "category-scroll"}>
+          <div className="category-chips" aria-label="知识点筛选">
+            {renderChip("all")}
+            {props.categories.map((category) => renderChip(category))}
+          </div>
         </div>
+        <button
+          className={expanded ? "icon-button category-toggle is-open" : "icon-button category-toggle"}
+          aria-label={expanded ? "收起知识点分类" : "展开知识点分类"}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          <ChevronDown size={18} />
+        </button>
       </div>
+      {expanded ? (
+        <div className="category-grid" aria-label="全部知识点">
+          {renderChip("all")}
+          {props.categories.map((category) => renderChip(category))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -3077,11 +3164,13 @@ function chunkFiles(files: File[], size: number): File[][] {
 }
 
 function mergeImportItems(existingQuestions: Question[], items: ImportItem[]): ImportItem[] {
+  const existingIds = new Set(existingQuestions.map((question) => question.id));
   const duplicateSources = existingQuestions.map((question) => ({
     id: question.id,
     stem: question.stem,
     options: question.options,
     fingerprint: question.fingerprint,
+    explanation: question.explanation,
   }));
 
   return items.map((item) => {
@@ -3089,20 +3178,38 @@ function mergeImportItems(existingQuestions: Question[], items: ImportItem[]): I
       stem: item.question.stem,
       options: item.question.options ?? [],
     };
-    const duplicate = item.duplicate ?? findDuplicateQuestion(question, duplicateSources);
+    const foundDuplicate = item.duplicate ?? findDuplicateQuestion(question, duplicateSources);
+    const existingMatch = foundDuplicate
+      ? existingQuestions.find((current) => current.id === foundDuplicate.questionId)
+      : undefined;
+    const duplicate = foundDuplicate
+      ? {
+          ...foundDuplicate,
+          explanation: existingMatch?.explanation ?? foundDuplicate.explanation ?? "",
+        }
+      : null;
     if (!duplicate) {
       duplicateSources.push({
         id: item.tempId,
         stem: question.stem,
         options: question.options,
         fingerprint: questionComparisonText(question),
+        explanation: item.question.explanation ?? "",
       });
     }
+
+    const canUpdateExplanation = Boolean(
+      duplicate &&
+        existingIds.has(duplicate.questionId) &&
+        explanationDiffers(duplicate.explanation, item.question.explanation),
+    );
 
     return {
       ...item,
       selected: duplicate ? false : item.selected,
       duplicate,
+      canUpdateExplanation,
+      updateExplanation: canUpdateExplanation ? Boolean(item.updateExplanation) : false,
     };
   });
 }

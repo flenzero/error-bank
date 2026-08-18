@@ -78,9 +78,21 @@ test("identical fingerprints still count as exact duplicates", async () => {
   };
   const existing = question("other", input.stem, input.options);
   existing.fingerprint = questionComparisonText(input);
+  existing.explanation = "原解析";
 
   const exact = findDuplicateQuestion(input, [existing], 1);
   assert.ok(exact);
   assert.equal(exact.questionId, "other");
   assert.equal(exact.similarity, 1);
+  assert.equal(exact.explanation, "原解析");
+});
+
+test("explanationDiffers ignores empty incoming text and surrounding whitespace", async () => {
+  const { explanationDiffers } = await importText();
+  assert.equal(explanationDiffers("原解析", "原解析"), false);
+  assert.equal(explanationDiffers("原解析", "  原解析  "), false);
+  assert.equal(explanationDiffers("原解析", "新解析"), true);
+  assert.equal(explanationDiffers("", "新解析"), true);
+  assert.equal(explanationDiffers("原解析", ""), false);
+  assert.equal(explanationDiffers("原解析", "   "), false);
 });
