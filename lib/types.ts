@@ -45,11 +45,19 @@ export type NewQuestionInput = {
   source?: "manual" | "ai";
 };
 
+export type EssayPart = {
+  label: string;
+  prompt: string;
+  answer: string;
+  explanation: string;
+};
+
 export type DuplicateMatch = {
   questionId: string;
   stem: string;
   similarity: number;
   explanation: string;
+  appendParts?: EssayPart[];
 };
 
 export type BankComparePair = {

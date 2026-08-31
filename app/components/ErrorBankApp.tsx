@@ -69,7 +69,14 @@ import {
 } from "@/lib/importTextBatches";
 import { runBrowserOcr } from "@/lib/browserPaddleOcr";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
-import { explanationDiffers, findDuplicateQuestion, questionComparisonText } from "@/lib/text";
+import {
+  annotateImportDuplicates,
+  hasAppendableEssayParts,
+  parseEssayQuestion,
+  questionHasCategory,
+  splitCategories,
+} from "@/lib/essay";
+import { explanationDiffers } from "@/lib/text";
 import {
   IMPORT_EXPECTED_COUNT_MAX,
   IMPORT_USER_PROMPT_MAX,
@@ -220,7 +227,11 @@ export function ErrorBankApp() {
 
   const categories = useMemo(() => {
     const values = new Set<string>();
-    questions.forEach((question) => values.add(question.category || "未分类"));
+    questions.forEach((question) => {
+      const parts = splitCategories(question.category);
+      if (parts.length === 0) values.add(question.category || "未分类");
+      parts.forEach((category) => values.add(category));
+    });
     return Array.from(values).sort((left, right) => left.localeCompare(right, "zh-CN"));
   }, [questions]);
 
@@ -228,8 +239,7 @@ export function ErrorBankApp() {
     const keyword = searchText.trim().toLowerCase();
     return questions.filter((question) => {
       const typeMatches = typeFilter === "all" || question.type === typeFilter;
-      const categoryMatches =
-        categoryFilter === "all" || question.category === categoryFilter;
+      const categoryMatches = questionHasCategory(question, categoryFilter);
       const keywordMatches =
         !keyword ||
         `${question.stem} ${question.note} ${question.category}`
@@ -1024,7 +1034,9 @@ export function ErrorBankApp() {
 
   async function commitImportItems() {
     if (!activeBankId || importCommitBusy) return;
-    const selected = importItems.filter((item) => item.selected && !item.duplicate);
+    const selected = importItems.filter(
+      (item) => item.selected && (!item.duplicate || hasAppendableEssayParts(item.duplicate)),
+    );
     const explanationUpdates = importItems.filter(
       (item) => item.updateExplanation && item.canUpdateExplanation && item.duplicate,
     );
@@ -1035,6 +1047,7 @@ export function ErrorBankApp() {
     let insertedTotal = 0;
     let skippedTotal = 0;
     let updatedTotal = 0;
+    let appendedTotal = 0;
 
     setImportCommitBusy(true);
     setNotice("");
@@ -1068,7 +1081,11 @@ export function ErrorBankApp() {
             ? `正在添加第 ${batchNumber} / ${totalBatches} 批，每批最多 ${batchSize} 道题…`
             : `正在添加 ${batch.length} 道题…`,
         );
-        const data = await api<{ inserted: Question[]; skipped: unknown[] }>(
+        const data = await api<{
+          inserted: Question[];
+          skipped: unknown[];
+          appended?: Question[];
+        }>(
           `/api/banks/${activeBankId}/questions`,
           {
             method: "POST",
@@ -1077,6 +1094,7 @@ export function ErrorBankApp() {
         );
         insertedTotal += data.inserted.length;
         skippedTotal += data.skipped.length;
+        appendedTotal += data.appended?.length ?? 0;
       }
 
       setImportSheetOpen(false);
@@ -1089,9 +1107,8 @@ export function ErrorBankApp() {
       await refreshQuestions(activeBankId);
       await refreshBanks();
       const parts: string[] = [];
-      if (insertedTotal > 0 || selected.length > 0) {
-        parts.push(`已添加 ${insertedTotal} 道题`);
-      }
+      if (insertedTotal > 0) parts.push(`已添加 ${insertedTotal} 道题`);
+      if (appendedTotal > 0) parts.push(`续写 ${appendedTotal} 道大题`);
       if (skippedTotal > 0) parts.push(`跳过 ${skippedTotal} 道重复题`);
       if (updatedTotal > 0) parts.push(`更新 ${updatedTotal} 道解析`);
       setNotice(`${parts.join("，") || "没有需要保存的题目"}。`);
@@ -2051,6 +2068,7 @@ function ImportSheet(props: {
   const blocked = props.busy || props.commitBusy;
   const selectedCount = props.items.filter((item) => item.selected).length;
   const duplicateCount = props.items.filter((item) => item.duplicate).length;
+  const appendableCount = props.items.filter((item) => hasAppendableEssayParts(item.duplicate)).length;
   const updateCount = props.items.filter((item) => item.updateExplanation && item.canUpdateExplanation)
     .length;
   const updateableCount = props.items.filter((item) => item.canUpdateExplanation).length;
@@ -2254,7 +2272,10 @@ function ImportSheet(props: {
                 disabled={blocked}
                 onClick={() =>
                   props.onItems(
-                    props.items.map((item) => ({ ...item, selected: !item.duplicate })),
+                    props.items.map((item) => ({
+                      ...item,
+                      selected: !item.duplicate || hasAppendableEssayParts(item.duplicate),
+                    })),
                   )
                 }
               >
@@ -2274,6 +2295,7 @@ function ImportSheet(props: {
               <span>
                 已选 {selectedCount} / {props.items.length}
                 {duplicateCount > 0 ? `，重复 ${duplicateCount}` : ""}
+                {appendableCount > 0 ? `，可续写 ${appendableCount}` : ""}
                 {updateableCount > 0 ? `，解析不同 ${updateableCount}` : ""}
               </span>
             </div>
@@ -2287,7 +2309,10 @@ function ImportSheet(props: {
                     <input
                       type="checkbox"
                       checked={item.selected}
-                      disabled={blocked || Boolean(item.duplicate)}
+                      disabled={
+                        blocked ||
+                        (Boolean(item.duplicate) && !hasAppendableEssayParts(item.duplicate))
+                      }
                       onChange={(event) =>
                         props.onItems(
                           props.items.map((current) =>
@@ -2318,8 +2343,19 @@ function ImportSheet(props: {
                   </p>
                   {item.duplicate ? (
                     <p className="duplicate-note">
-                      相似度 {Math.round(item.duplicate.similarity * 100)}%，疑似重复：{item.duplicate.stem}
+                      {hasAppendableEssayParts(item.duplicate)
+                        ? `题干与已有大题重复，将续写 ${item.duplicate.appendParts?.length} 个新小题`
+                        : `相似度 ${Math.round(item.duplicate.similarity * 100)}%，疑似重复：${item.duplicate.stem}`}
                     </p>
+                  ) : null}
+                  {hasAppendableEssayParts(item.duplicate) ? (
+                    <div className="import-append-parts">
+                      {(item.duplicate?.appendParts ?? []).map((part, index) => (
+                        <p key={`${item.tempId}-append-${index}`}>
+                          {[part.label, part.prompt].filter(Boolean).join(" ") || "新小题"}
+                        </p>
+                      ))}
+                    </div>
                   ) : null}
                   {item.canUpdateExplanation && item.duplicate ? (
                     <div className="import-explanation-diff">
@@ -2619,7 +2655,7 @@ function CompareQuestionSide({ label, question }: { label: string; question: Que
         <span>{question.category}</span>
         <QuestionDateMeta question={question} />
       </div>
-      <h3>{question.stem}</h3>
+      <EssayPrompt question={question} />
       <QuestionBody question={question} />
       {question.note ? (
         <p className="import-answer note-line">
@@ -2635,6 +2671,38 @@ function CompareQuestionSide({ label, question }: { label: string; question: Que
   );
 }
 
+function EssayPrompt({
+  question,
+  titleTag = "h3",
+}: {
+  question: Question;
+  titleTag?: "h2" | "h3";
+}) {
+  if (question.type !== "essay") {
+    const Title = titleTag;
+    return <Title>{question.stem}</Title>;
+  }
+
+  const parsed = parseEssayQuestion(question);
+  const visibleParts = parsed.parts.filter((part) => part.label || part.prompt);
+  if (!parsed.passage && visibleParts.length <= 1) {
+    const Title = titleTag;
+    return <Title>{question.stem}</Title>;
+  }
+
+  return (
+    <span className="essay-prompt">
+      {parsed.passage ? <span className="essay-passage">{parsed.passage}</span> : null}
+      {visibleParts.map((part, index) => (
+        <span className="essay-part" key={`${part.label}-${index}`}>
+          {part.label ? <b>{part.label}</b> : null}
+          {part.prompt}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function QuestionCard(props: {
   question: Question;
   expanded: boolean;
@@ -2647,18 +2715,54 @@ function QuestionCard(props: {
 
   return (
     <article className={props.expanded ? "question-card expanded" : "question-card"}>
-      <button className="question-summary" onClick={props.onToggle}>
+      <button
+        className="question-summary"
+        onClick={props.onToggle}
+        aria-expanded={props.expanded}
+        aria-label={props.expanded ? "收起题目选项" : "展开题目选项"}
+      >
         <div className="question-meta">
           <span><Icon size={15} />{QUESTION_TYPE_LABEL[props.question.type]}</span>
           <span>{props.question.category}</span>
           <QuestionDateMeta question={props.question} />
         </div>
-        <h3>{props.question.stem}</h3>
+        <EssayPrompt question={props.question} />
         {props.expanded ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
       </button>
       {props.expanded ? (
-        <div className="question-detail">
-          <QuestionBody question={props.question} />
+        <QuestionCardDetail
+          question={props.question}
+          onEdit={props.onEdit}
+          onDelete={props.onDelete}
+          onQuestionUpdated={props.onQuestionUpdated}
+        />
+      ) : null}
+    </article>
+  );
+}
+
+function QuestionCardDetail(props: {
+  question: Question;
+  onEdit: () => void;
+  onDelete: () => void;
+  onQuestionUpdated: (question: Question) => void;
+}) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
+  return (
+    <div className="question-detail">
+      <QuestionBody question={props.question} />
+      <button
+        type="button"
+        className={detailsOpen ? "question-reveal is-open" : "question-reveal"}
+        onClick={() => setDetailsOpen((open) => !open)}
+        aria-expanded={detailsOpen}
+        aria-label={detailsOpen ? "收起题目解析" : "展开题目解析"}
+      >
+        {detailsOpen ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
+      </button>
+      {detailsOpen ? (
+        <>
           <AnswerPanel question={props.question} onQuestionUpdated={props.onQuestionUpdated} />
           <div className="question-actions">
             <button className="ghost-button" onClick={props.onEdit}>
@@ -2670,9 +2774,9 @@ function QuestionCard(props: {
               删除题目
             </button>
           </div>
-        </div>
+        </>
       ) : null}
-    </article>
+    </div>
   );
 }
 
@@ -2797,7 +2901,7 @@ function QuestionStage(props: {
         <span>{props.question.category}</span>
         <QuestionDateMeta question={props.question} />
       </div>
-      <h2>{props.question.stem}</h2>
+      <EssayPrompt question={props.question} titleTag="h2" />
       {choices.length > 0 ? (
         <div className="answer-choices">
           {choices.map((choice) => {
@@ -3165,48 +3269,24 @@ function chunkFiles(files: File[], size: number): File[][] {
 
 function mergeImportItems(existingQuestions: Question[], items: ImportItem[]): ImportItem[] {
   const existingIds = new Set(existingQuestions.map((question) => question.id));
-  const duplicateSources = existingQuestions.map((question) => ({
-    id: question.id,
-    stem: question.stem,
-    options: question.options,
-    fingerprint: question.fingerprint,
-    explanation: question.explanation,
-  }));
+  const annotated = annotateImportDuplicates(
+    items.map((item) => item.question),
+    existingQuestions,
+  );
 
-  return items.map((item) => {
-    const question = {
-      stem: item.question.stem,
-      options: item.question.options ?? [],
-    };
-    const foundDuplicate = item.duplicate ?? findDuplicateQuestion(question, duplicateSources);
-    const existingMatch = foundDuplicate
-      ? existingQuestions.find((current) => current.id === foundDuplicate.questionId)
-      : undefined;
-    const duplicate = foundDuplicate
-      ? {
-          ...foundDuplicate,
-          explanation: existingMatch?.explanation ?? foundDuplicate.explanation ?? "",
-        }
-      : null;
-    if (!duplicate) {
-      duplicateSources.push({
-        id: item.tempId,
-        stem: question.stem,
-        options: question.options,
-        fingerprint: questionComparisonText(question),
-        explanation: item.question.explanation ?? "",
-      });
-    }
-
+  return items.map((item, index) => {
+    const duplicate = annotated[index]?.duplicate ?? null;
+    const canAppend = hasAppendableEssayParts(duplicate);
     const canUpdateExplanation = Boolean(
       duplicate &&
+        !canAppend &&
         existingIds.has(duplicate.questionId) &&
         explanationDiffers(duplicate.explanation, item.question.explanation),
     );
 
     return {
       ...item,
-      selected: duplicate ? false : item.selected,
+      selected: duplicate && !canAppend ? false : canAppend ? true : item.selected,
       duplicate,
       canUpdateExplanation,
       updateExplanation: canUpdateExplanation ? Boolean(item.updateExplanation) : false,

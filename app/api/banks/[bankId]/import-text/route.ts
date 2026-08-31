@@ -1,8 +1,8 @@
 import { normalizeQuestionInput, listQuestions, getBank } from "@/lib/db";
 import { recognizeQuestionsFromText } from "@/lib/aiImport";
 import { parseImportGuidance } from "@/lib/importGuidance";
-import { findDuplicateQuestion } from "@/lib/text";
-import type { NewQuestionInput, Question } from "@/lib/types";
+import { annotateImportDuplicates, hasAppendableEssayParts } from "@/lib/essay";
+import type { NewQuestionInput } from "@/lib/types";
 
 export const runtime = "edge";
 
@@ -34,39 +34,20 @@ export async function POST(request: Request, context: RouteContext) {
     });
     const recognized = await recognizeQuestionsFromText(text, { memory, ...guidance });
     const existingQuestions = await listQuestions(bankId);
-    const acceptedInBatch: Question[] = [];
+    const questions = recognized.map((raw) =>
+      normalizeQuestionInput({ ...raw, source: "ai" }),
+    );
+    const annotated = annotateImportDuplicates(questions, existingQuestions);
 
-    const items = recognized.map((raw, index) => {
-      const question = normalizeQuestionInput(raw);
-      const duplicate = findDuplicateQuestion(question, [
-        ...existingQuestions,
-        ...acceptedInBatch,
-      ]);
-
-      if (!duplicate) {
-        acceptedInBatch.push({
-          id: `preview-text-${index}`,
-          bankId,
-          ...question,
-          aiExplanation: "",
-          aiEvidence: "",
-          source: "ai",
-          fingerprint: "",
-          createdAt: "",
-          updatedAt: "",
-        });
-      }
-
-      return {
-        tempId: crypto.randomUUID(),
-        selected: !duplicate,
-        question: {
-          ...question,
-          source: "ai" as const,
-        } satisfies NewQuestionInput,
-        duplicate,
-      };
-    });
+    const items = annotated.map(({ question, duplicate }) => ({
+      tempId: crypto.randomUUID(),
+      selected: !duplicate || hasAppendableEssayParts(duplicate),
+      question: {
+        ...question,
+        source: "ai" as const,
+      } satisfies NewQuestionInput,
+      duplicate,
+    }));
 
     return Response.json({ items });
   } catch (error) {

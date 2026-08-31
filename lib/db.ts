@@ -12,7 +12,8 @@ import {
 } from "./types";
 import { compareQuestionSets, questionToNewQuestionInput } from "./bankCompare";
 import { normalizeQuestionInput } from "./questionNormalize";
-import { findDuplicateQuestion, questionComparisonText } from "./text";
+import { findImportDuplicate, hasAppendableEssayParts, mergeEssayInput } from "./essay";
+import { questionComparisonText } from "./text";
 
 export { normalizeQuestionInput } from "./questionNormalize";
 
@@ -436,13 +437,21 @@ export async function insertQuestions(
   bankId: string,
   inputs: NewQuestionInput[],
   options: InsertQuestionsOptions = {},
-): Promise<{ inserted: Question[]; skipped: Array<{ input: NewQuestionInput; duplicate: Question }> }> {
+): Promise<{
+  inserted: Question[];
+  skipped: Array<{ input: NewQuestionInput; duplicate: Question }>;
+  appended: Question[];
+}> {
   await ensureSchema();
   const db = getD1();
   const dedupeMode = options.dedupeMode ?? "full";
-  const existing = await listQuestionsForDedup(bankId);
+  const existing = await listQuestions(bankId);
+  const existingIds = new Set(existing.map((question) => question.id));
+  const pool: Question[] = existing.map((question) => ({ ...question }));
   const insertedInputs: Question[] = [];
+  const updatedById = new Map<string, Question>();
   const skipped: Array<{ input: NewQuestionInput; duplicate: Question }> = [];
+  const sessionEssays: Question[] = [];
   const statements: D1PreparedStatement[] = [];
 
   for (const input of inputs) {
@@ -450,12 +459,33 @@ export async function insertQuestions(
     const normalizedFingerprint = questionComparisonText(normalized);
     const duplicate =
       dedupeMode === "fingerprint"
-        ? findExactDuplicateQuestion(normalizedFingerprint, [...existing, ...insertedInputs])
-        : findDuplicateQuestion(normalized, [...existing, ...insertedInputs]);
+        ? findExactDuplicateQuestion(normalizedFingerprint, pool)
+        : findImportDuplicate(normalized, pool, { continuationParents: sessionEssays });
+
+    if (hasAppendableEssayParts(duplicate) && duplicate) {
+      const parent = pool.find((question) => question.id === duplicate.questionId);
+      if (parent) {
+        const merged = mergeEssayInput(parent, normalized);
+        parent.category = merged.category ?? parent.category;
+        parent.stem = merged.stem ?? parent.stem;
+        parent.answer = merged.answer ?? parent.answer;
+        parent.explanation = merged.explanation ?? parent.explanation;
+        parent.fingerprint = questionComparisonText(parent);
+        parent.updatedAt = new Date().toISOString();
+        parent.aiExplanation = "";
+        parent.aiEvidence = "";
+        if (existingIds.has(parent.id) && !insertedInputs.some((question) => question.id === parent.id)) {
+          updatedById.set(parent.id, parent);
+        }
+        if (parent.type === "essay" && !sessionEssays.some((question) => question.id === parent.id)) {
+          sessionEssays.push(parent);
+        }
+        continue;
+      }
+    }
+
     if (duplicate) {
-      const duplicateQuestion = [...existing, ...insertedInputs].find(
-        (question) => question.id === duplicate.questionId,
-      );
+      const duplicateQuestion = pool.find((question) => question.id === duplicate.questionId);
       if (duplicateQuestion) {
         skipped.push({ input: normalized, duplicate: duplicateQuestion });
         continue;
@@ -474,7 +504,12 @@ export async function insertQuestions(
       updatedAt: new Date().toISOString(),
     };
 
+    pool.push(question);
     insertedInputs.push(question);
+    if (question.type === "essay") sessionEssays.push(question);
+  }
+
+  for (const question of insertedInputs) {
     statements.push(
       db
         .prepare(
@@ -511,6 +546,35 @@ export async function insertQuestions(
     );
   }
 
+  for (const question of updatedById.values()) {
+    statements.push(
+      db
+        .prepare(
+          `
+          UPDATE questions
+          SET
+            category = ?,
+            stem = ?,
+            answer_json = ?,
+            explanation = ?,
+            fingerprint = ?,
+            ai_explanation = '',
+            ai_evidence = '',
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+          `,
+        )
+        .bind(
+          question.category,
+          question.stem,
+          JSON.stringify(question.answer),
+          question.explanation,
+          question.fingerprint,
+          question.id,
+        ),
+    );
+  }
+
   if (statements.length > 0) {
     statements.push(
       db
@@ -523,6 +587,7 @@ export async function insertQuestions(
   return {
     inserted: insertedInputs,
     skipped,
+    appended: [...updatedById.values()],
   };
 }
 

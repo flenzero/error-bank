@@ -1,9 +1,16 @@
 import type { ImportTextPage } from "@/lib/importTextBatches";
+import { formatBytes } from "@/lib/imageImportLimits";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
 import { detectOptionStrips, mergeOptionStripTexts } from "@/lib/optionStripDetect";
 import type { PaddleOptions, PaddleOcrService } from "ppu-paddle-ocr/web";
 
 const MODEL_CACHE_NAME = "error-bank-paddle-ocr-v6-small";
+const MODEL_CONNECT_TIMEOUT_MS = 90_000;
+const MODEL_FETCH_TIMEOUT_MS = 8 * 60 * 1000;
+const MODEL_STALL_TIMEOUT_MS = 45_000;
+const CACHE_READ_TIMEOUT_MS = 12_000;
+const SERVICE_INIT_TIMEOUT_MS = 30_000;
+const MODEL_FILE_LABELS = ["检测模型", "识别模型", "文字字典"];
 // ppu-paddle-ocr hashes only the first 1024 RGBA bytes. Same-size quiz
 // screenshots share a white top-left, so the library cache can return the
 // previous image's text.
@@ -15,33 +22,69 @@ async function getPaddleOcrService(
   onProgress: (message: string) => void,
 ): Promise<PaddleOcrService> {
   if (!paddleServicePromise) {
-    paddleServicePromise = (async () => {
-      // Set CDN wasmPaths before ppu initializes ORT sessions (avoid bundling ~26MB WASM into CF).
-      const ort = await import("onnxruntime-web");
-      const ortVersion = ort.env.versions?.web ?? ort.env.versions?.common ?? "1.27.0";
-      ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ortVersion}/dist/`;
-
-      const { PaddleOcrService, V6_SMALL_MODEL } = await import("ppu-paddle-ocr/web");
-      const model = await loadPaddleModelBuffers(V6_SMALL_MODEL, onProgress);
-      // Library merges recognition defaults; charactersDictionary is filled from the model dict.
-      const options = {
-        model,
-        recognition: {
-          strategy: "per-line",
-          // Keep UI responsive while recognizing on the main thread.
-          mainThreadYieldMs: 16,
-          minimumConfidence: 0.45,
-        },
-      } as PaddleOptions;
-      const service = new PaddleOcrService(options);
-      await service.initialize();
-      return service;
-    })().catch((error) => {
+    paddleServicePromise = loadPaddleOcrServiceWithRebuild(onProgress).catch((error) => {
       paddleServicePromise = null;
       throw error;
     });
   }
   return paddleServicePromise;
+}
+
+async function loadPaddleOcrServiceWithRebuild(
+  onProgress: (message: string) => void,
+): Promise<PaddleOcrService> {
+  try {
+    return await createPaddleOcrService(onProgress, false);
+  } catch (error) {
+    if (!shouldClearAndRedownload(error)) throw error;
+    onProgress("本地 OCR 模型异常，正在删除本机记录并重新下载…");
+    await clearModelCache();
+    return await createPaddleOcrService(onProgress, true);
+  }
+}
+
+function shouldClearAndRedownload(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /缓存|初始化|运行时加载超时|引擎加载超时/.test(message);
+}
+
+async function createPaddleOcrService(
+  onProgress: (message: string) => void,
+  skipCache: boolean,
+): Promise<PaddleOcrService> {
+  onProgress("正在加载 OCR 运行时…");
+  const ort = await withTimeout(
+    import("onnxruntime-web"),
+    SERVICE_INIT_TIMEOUT_MS,
+    "OCR 运行时加载超时，可能是网络或浏览器插件拦截了模型文件。",
+  );
+  const ortVersion = ort.env.versions?.web ?? ort.env.versions?.common ?? "1.27.0";
+  // Set CDN wasmPaths before ppu initializes ORT sessions (avoid bundling ~26MB WASM into CF).
+  ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ortVersion}/dist/`;
+
+  onProgress("正在加载 PaddleOCR 引擎…");
+  const { PaddleOcrService, V6_SMALL_MODEL } = await withTimeout(
+    import("ppu-paddle-ocr/web"),
+    SERVICE_INIT_TIMEOUT_MS,
+    "PaddleOCR 引擎加载超时，请稍后重试。",
+  );
+  const model = await loadPaddleModelBuffers(V6_SMALL_MODEL, onProgress, skipCache);
+  const options = {
+    model,
+    recognition: {
+      strategy: "per-line",
+      mainThreadYieldMs: 16,
+      minimumConfidence: 0.45,
+    },
+  } as PaddleOptions;
+  const service = new PaddleOcrService(options);
+  onProgress("正在初始化 OCR 引擎，若超过约半分钟仍无响应会自动中止并重新下载。");
+  await withTimeout(
+    service.initialize(),
+    SERVICE_INIT_TIMEOUT_MS,
+    "OCR 引擎初始化超时。",
+  );
+  return service;
 }
 
 /**
@@ -190,6 +233,7 @@ function enhanceOcrImageData(data: Uint8ClampedArray) {
 async function loadPaddleModelBuffers(
   model: { detection?: unknown; recognition?: unknown; charactersDictionary?: unknown },
   onProgress: (message: string) => void,
+  skipCache = false,
 ) {
   const urls = [model.detection, model.recognition, model.charactersDictionary].filter(
     (url): url is string => typeof url === "string" && url.length > 0,
@@ -199,23 +243,38 @@ async function loadPaddleModelBuffers(
   }
 
   const cache = await openModelCache();
-  const cached = cache
-    ? await Promise.all(urls.map((url) => readCachedModel(cache, url)))
-    : [null, null, null];
-  const missing = cached.some((item) => !item);
+  const cached =
+    !skipCache && cache
+      ? await Promise.all(urls.map((url) => readCachedModel(cache, url)))
+      : [null, null, null];
+  const missing = skipCache || cached.some((item) => !item);
 
   onProgress(
     missing
-      ? "正在下载 PaddleOCR 中文模型，完成后会保存在本机，刷新后不用重新下载。"
+      ? skipCache
+        ? "正在重新下载 PaddleOCR 中文模型（约 30MB，来自 GitHub）…"
+        : "正在下载 PaddleOCR 中文模型（约 30MB，来自 GitHub），完成后会保存在本机。"
       : "正在从本机缓存加载 PaddleOCR 模型。",
   );
 
-  const buffers = await Promise.all(
-    urls.map((url, index) => {
-      const hit = cached[index];
-      return hit ?? fetchAndCacheModel(url, cache);
-    }),
-  );
+  const buffers: ArrayBuffer[] = [];
+  for (const [index, url] of urls.entries()) {
+    const hit = cached[index];
+    if (hit) {
+      buffers.push(hit);
+      continue;
+    }
+    buffers.push(
+      await fetchAndCacheModel(url, cache, (received, total) => {
+        const label = MODEL_FILE_LABELS[index] ?? `模型 ${index + 1}`;
+        onProgress(
+          total > 0
+            ? `正在下载${label}（${index + 1}/3） ${formatBytes(received)} / ${formatBytes(total)}`
+            : `正在下载${label}（${index + 1}/3） ${formatBytes(received)}`,
+        );
+      }),
+    );
+  }
 
   return {
     detection: buffers[0],
@@ -227,7 +286,7 @@ async function loadPaddleModelBuffers(
 async function openModelCache(): Promise<Cache | null> {
   if (typeof caches === "undefined") return null;
   try {
-    return await caches.open(MODEL_CACHE_NAME);
+    return await withTimeout(caches.open(MODEL_CACHE_NAME), CACHE_READ_TIMEOUT_MS, "打开 OCR 模型缓存超时。");
   } catch {
     return null;
   }
@@ -235,21 +294,64 @@ async function openModelCache(): Promise<Cache | null> {
 
 async function readCachedModel(cache: Cache, url: string): Promise<ArrayBuffer | null> {
   try {
-    const response = await cache.match(url);
+    const response = await withTimeout(
+      cache.match(url),
+      CACHE_READ_TIMEOUT_MS,
+      "读取本机 OCR 模型缓存超时。",
+    );
     if (!response?.ok) return null;
-    const buffer = await response.arrayBuffer();
+    const buffer = await withTimeout(
+      response.arrayBuffer(),
+      CACHE_READ_TIMEOUT_MS,
+      "读取本机 OCR 模型缓存超时。",
+    );
     return buffer.byteLength > 0 ? buffer : null;
   } catch {
     return null;
   }
 }
 
-async function fetchAndCacheModel(url: string, cache: Cache | null): Promise<ArrayBuffer> {
-  const response = await fetch(url);
+async function fetchAndCacheModel(
+  url: string,
+  cache: Cache | null,
+  onProgress?: (received: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  const controller = new AbortController();
+  const overallTimer = setTimeout(() => controller.abort(), MODEL_FETCH_TIMEOUT_MS);
+  const connectTimer = setTimeout(() => controller.abort(), MODEL_CONNECT_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(url, { signal: controller.signal });
+    clearTimeout(connectTimer);
+  } catch (error) {
+    clearTimeout(connectTimer);
+    clearTimeout(overallTimer);
+    if (isAbortError(error)) {
+      throw new Error("下载 OCR 模型超时。模型约 30MB，需从 GitHub 拉取，网络较慢时请再试一次。");
+    }
+    throw error;
+  }
   if (!response.ok) {
+    clearTimeout(overallTimer);
     throw new Error(`下载 OCR 模型失败（${response.status}）。`);
   }
-  const buffer = await response.arrayBuffer();
+
+  const total = Number(response.headers.get("Content-Length")) || 0;
+  let buffer: ArrayBuffer;
+  try {
+    buffer = response.body
+      ? await readResponseBody(response.body, total, onProgress)
+      : await withTimeout(
+          response.arrayBuffer(),
+          MODEL_FETCH_TIMEOUT_MS,
+          "下载 OCR 模型超时。模型约 30MB，需从 GitHub 拉取，网络较慢时请再试一次。",
+        );
+  } catch (error) {
+    controller.abort();
+    throw error;
+  } finally {
+    clearTimeout(overallTimer);
+  }
   if (cache) {
     try {
       await cache.put(
@@ -266,6 +368,77 @@ async function fetchAndCacheModel(url: string, cache: Cache | null): Promise<Arr
     }
   }
   return buffer;
+}
+
+async function readResponseBody(
+  body: ReadableStream<Uint8Array>,
+  total: number,
+  onProgress?: (received: number, total: number) => void,
+): Promise<ArrayBuffer> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  let lastNotice = 0;
+
+  try {
+    while (true) {
+      const result = await withTimeout(
+        reader.read(),
+        MODEL_STALL_TIMEOUT_MS,
+        "下载 OCR 模型中断，网络长时间没有数据，请稍后重试。",
+      );
+      if (result.done) break;
+      chunks.push(result.value);
+      received += result.value.byteLength;
+      const now = Date.now();
+      if (now - lastNotice > 400) {
+        onProgress?.(received, total);
+        lastNotice = now;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  onProgress?.(received, total);
+  const merged = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged.buffer;
+}
+
+async function clearModelCache() {
+  if (typeof caches === "undefined") return;
+  try {
+    await caches.delete(MODEL_CACHE_NAME);
+  } catch {
+    // Clearing cache is best-effort so a hung load can be retried.
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException
+    ? error.name === "AbortError"
+    : error instanceof Error && error.name === "AbortError";
 }
 
 function loadImage(file: File): Promise<HTMLImageElement> {
