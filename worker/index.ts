@@ -1,10 +1,13 @@
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
+import { handleApiAccess } from "../lib/accessGate";
 
 interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  /** Shared passcode for /api/*. Unset = no login (local dev). Set with `wrangler secret put APP_PASSCODE`. */
+  APP_PASSCODE?: string;
   AI?: {
     run(model: string, inputs: Record<string, unknown>): Promise<unknown>;
   };
@@ -42,6 +45,10 @@ const worker = {
         },
       }, allowedWidths);
     }
+
+    // Passcode gate for /api/* (no-op when APP_PASSCODE is unset).
+    const denied = await handleApiAccess(request, env.APP_PASSCODE);
+    if (denied) return denied;
 
     return handler.fetch(request, env, ctx);
   },

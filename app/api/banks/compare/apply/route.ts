@@ -1,4 +1,11 @@
 import { copyMissingQuestionsBetweenBanks, mergeBanksIntoNewBank } from "@/lib/db";
+import {
+  isRecord,
+  JSON_BODY_LIMITS,
+  jsonError,
+  parseOptionalBankName,
+  readJsonBody,
+} from "@/lib/requestGuards";
 
 export const runtime = "edge";
 
@@ -6,16 +13,12 @@ type CompareAction = "left-to-right" | "right-to-left" | "merge";
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as {
-      leftBankId?: unknown;
-      rightBankId?: unknown;
-      action?: unknown;
-      name?: unknown;
-    };
+    const json = await readJsonBody(request, JSON_BODY_LIMITS.small);
+    const body = isRecord(json) ? json : {};
     const leftBankId = typeof body.leftBankId === "string" ? body.leftBankId : "";
     const rightBankId = typeof body.rightBankId === "string" ? body.rightBankId : "";
     const action = typeof body.action === "string" ? body.action : "";
-    const name = typeof body.name === "string" ? body.name : undefined;
+    const name = parseOptionalBankName(body.name);
 
     if (!isCompareAction(action)) {
       return Response.json({ error: "未知的对比操作。" }, { status: 400 });
@@ -39,11 +42,4 @@ export async function POST(request: Request) {
 
 function isCompareAction(value: string): value is CompareAction {
   return value === "left-to-right" || value === "right-to-left" || value === "merge";
-}
-
-function jsonError(error: unknown, status = 500) {
-  return Response.json(
-    { error: error instanceof Error ? error.message : "请求失败。" },
-    { status },
-  );
 }

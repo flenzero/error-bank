@@ -43,6 +43,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { AUTH_REQUIRED_EVENT } from "./PasscodeGate";
 import {
   formatBytes,
   IMPORT_IMAGE_BATCH_COUNT,
@@ -3454,6 +3455,10 @@ async function api<T = unknown>(url: string, init: RequestInit = {}): Promise<T>
   const response = await fetch(url, { cache: "no-store", ...init, headers });
   const responseText = await response.text();
   const data = parseJsonResponse(responseText);
+  if (response.status === 401) {
+    // APP_PASSCODE session missing/expired: PasscodeGate shows the login screen.
+    window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
+  }
   if (!response.ok) {
     const message =
       data &&

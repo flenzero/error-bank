@@ -1,13 +1,12 @@
 import { compareBanks } from "@/lib/db";
+import { isRecord, JSON_BODY_LIMITS, jsonError, readJsonBody } from "@/lib/requestGuards";
 
 export const runtime = "edge";
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as {
-      leftBankId?: unknown;
-      rightBankId?: unknown;
-    };
+    const json = await readJsonBody(request, JSON_BODY_LIMITS.small);
+    const body = isRecord(json) ? json : {};
     const leftBankId = typeof body.leftBankId === "string" ? body.leftBankId : "";
     const rightBankId = typeof body.rightBankId === "string" ? body.rightBankId : "";
 
@@ -16,11 +15,4 @@ export async function POST(request: Request) {
   } catch (error) {
     return jsonError(error, 400);
   }
-}
-
-function jsonError(error: unknown, status = 500) {
-  return Response.json(
-    { error: error instanceof Error ? error.message : "请求失败。" },
-    { status },
-  );
 }

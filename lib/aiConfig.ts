@@ -1,21 +1,23 @@
-import configFile from "../config/ai.config.json";
+// Non-secret AI settings (providers, models, prompts) are committed in
+// config/ai.settings.json. API keys are NEVER read from a file: this module is
+// bundled into the server Worker, so anything imported here ships in
+// dist/server. Keys come only from env (`wrangler secret put` in production,
+// `.dev.vars` for local dev).
+import settingsFile from "../config/ai.settings.json";
 
 type AIProvider = "deepseek" | "openai";
 
-type AIConfigFile = {
+type AISettingsFile = {
   textProvider?: AIProvider;
   imageProvider?: AIProvider;
   deepseek?: {
-    apiKey?: string;
     baseUrl?: string;
     model?: string;
   };
   openai?: {
-    apiKey?: string;
     model?: string;
   };
   gemini?: {
-    apiKey?: string;
     model?: string;
   };
   prompts?: {
@@ -24,7 +26,7 @@ type AIConfigFile = {
   };
 };
 
-const config = configFile as AIConfigFile;
+const config = settingsFile as AISettingsFile;
 
 export type RuntimeAIConfig = {
   textProvider: AIProvider;
@@ -83,7 +85,7 @@ export function getAIConfig(envSource: Record<string, string | undefined>): Runt
     textProvider,
     imageProvider,
     deepseek: {
-      apiKey: envText(envSource, "DEEPSEEK_API_KEY", config.deepseek?.apiKey ?? ""),
+      apiKey: envText(envSource, "DEEPSEEK_API_KEY"),
       baseUrl:
         envText(envSource, "DEEPSEEK_BASE_URL") ||
         config.deepseek?.baseUrl ||
@@ -94,11 +96,11 @@ export function getAIConfig(envSource: Record<string, string | undefined>): Runt
         "deepseek-v4-flash",
     },
     openai: {
-      apiKey: envText(envSource, "OPENAI_API_KEY", config.openai?.apiKey ?? ""),
+      apiKey: envText(envSource, "OPENAI_API_KEY"),
       model: envText(envSource, "OPENAI_MODEL") || config.openai?.model || "gpt-5-mini",
     },
     gemini: {
-      apiKey: envText(envSource, "GEMINI_API_KEY", config.gemini?.apiKey ?? ""),
+      apiKey: envText(envSource, "GEMINI_API_KEY"),
       model:
         envText(envSource, "GEMINI_MODEL") || config.gemini?.model || "gemini-3.5-flash",
     },

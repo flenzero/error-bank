@@ -98,7 +98,18 @@ DEEPSEEK_MODEL=deepseek-v4-flash
 OPENAI_MODEL=gpt-5-mini
 ```
 
-敏感信息不要写进 `config/ai.config.json` 或代码仓库。
+敏感信息不要写进 `config/` 目录或代码仓库：服务端只从 Worker Secret / 环境变量读取 API Key（本地开发用 `.dev.vars`，见 `.dev.vars.example`）。非敏感的模型名和提示词在 `config/ai.settings.json`。
+
+### 访问口令
+
+应用部署在公网域名上，部署前请设置共享访问口令，否则任何知道域名的人都能读取、导出、删除题库并消耗 AI 额度：
+
+```bash
+openssl rand -base64 24
+npx wrangler secret put APP_PASSCODE --name error-bank
+```
+
+设置后打开网页会先显示口令输入页；`/api/*` 未登录时返回 401。也可以改用 Cloudflare Access 保护整个域名（无需改代码）。
 
 ## 6. 本地验证
 
@@ -129,7 +140,11 @@ https://error-bank.18181788.xyz
 https://error-bank.18181788.xyz/api/banks
 ```
 
-正常情况下，第一次访问 API 会自动创建 D1 表结构。
+正常情况下，第一次访问 API 会自动创建 D1 表结构。设置了 `APP_PASSCODE` 时，直接打开 `/api/banks` 会返回 401，需要先在首页输入口令，或用：
+
+```bash
+curl -H "Authorization: Bearer $APP_PASSCODE" https://error-bank.18181788.xyz/api/banks
+```
 
 ## 后续更新
 

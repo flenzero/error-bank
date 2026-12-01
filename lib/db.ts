@@ -70,7 +70,12 @@ export async function ensureSchema() {
     schemaReady = db
       .batch(schemaStatements.map((statement) => db.prepare(statement)))
       .then(() => ensureQuestionColumns(db))
-      .then(() => undefined);
+      .then(() => undefined)
+      .catch((error: unknown) => {
+        // Don't cache a failure for the isolate's lifetime; retry on next call.
+        schemaReady = null;
+        throw error;
+      });
   }
 
   return schemaReady;

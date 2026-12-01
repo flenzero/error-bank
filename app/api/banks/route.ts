@@ -1,4 +1,5 @@
 import { createBank, listBanks } from "@/lib/db";
+import { JSON_BODY_LIMITS, jsonError, parseBankName, readJsonBody } from "@/lib/requestGuards";
 
 export const runtime = "edge";
 
@@ -15,17 +16,10 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { name?: string };
-    const bank = await createBank(body.name ?? "");
+    const name = parseBankName(await readJsonBody(request, JSON_BODY_LIMITS.small));
+    const bank = await createBank(name);
     return Response.json({ bank }, { status: 201 });
   } catch (error) {
     return jsonError(error, 400);
   }
-}
-
-function jsonError(error: unknown, status = 500) {
-  return Response.json(
-    { error: error instanceof Error ? error.message : "请求失败。" },
-    { status },
-  );
 }

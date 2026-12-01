@@ -1,0 +1,12 @@
+# Copy to .dev.vars for local dev (`npm run dev`). .dev.vars is gitignored.
+# Production uses `npx wrangler secret put <NAME> --name error-bank` instead.
+
+# Text import / AI explanations (required for AI features)
+DEEPSEEK_API_KEY=
+
+# Optional image providers
+# OPENAI_API_KEY=
+# GEMINI_API_KEY=
+
+# Optional: shared passcode for /api/*. Leave unset locally to skip the login screen.
+# APP_PASSCODE=

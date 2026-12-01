@@ -1,6 +1,16 @@
 import { strFromU8, unzipSync } from "fflate";
 import { formatMarkdownTable, looksLikeOptionCell } from "./markdownTable";
 
+/**
+ * Zip-bomb guard. fflate allocates each entry's declared uncompressed size up
+ * front, so reject oversized entries in the unzip filter, before allocation.
+ * A 3MB DOCX of plain text unpacks to well under these limits.
+ */
+export const MAX_DOCX_XML_ENTRY_BYTES = 16 * 1024 * 1024;
+export const MAX_DOCX_XML_TOTAL_BYTES = 24 * 1024 * 1024;
+
+class DocxTooLargeError extends Error {}
+
 export type DocumentTextPage = {
   fileName: string;
   text: string;
@@ -73,14 +83,30 @@ function fileExtension(fileName: string): string {
 
 function extractDocxText(bytes: Uint8Array): string {
   let files: Record<string, Uint8Array>;
+  let totalBytes = 0;
 
   try {
     files = unzipSync(bytes, {
-      filter: (file) =>
-        file.name === "word/document.xml" ||
-        /^word\/(?:header|footer)\d*\.xml$/.test(file.name),
+      filter: (file) => {
+        const wanted =
+          file.name === "word/document.xml" ||
+          /^word\/(?:header|footer)\d*\.xml$/.test(file.name);
+        if (!wanted) return false;
+
+        totalBytes += file.originalSize;
+        if (
+          file.originalSize > MAX_DOCX_XML_ENTRY_BYTES ||
+          totalBytes > MAX_DOCX_XML_TOTAL_BYTES
+        ) {
+          throw new DocxTooLargeError();
+        }
+        return true;
+      },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof DocxTooLargeError) {
+      throw new Error("DOCX 解压后内容过大，已拒绝读取。请拆分文档后再导入。");
+    }
     throw new Error("DOCX 文档读取失败，请确认文件没有损坏。");
   }
 

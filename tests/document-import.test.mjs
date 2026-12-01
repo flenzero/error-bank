@@ -174,3 +174,37 @@ test("document import keeps option grids and one-column tables as plain lines", 
     ["2. 下列说法正确的是（ ）。", "A. 甲", "B. 乙", "C. 丙", "D. 丁", "注意：本题为改编题"].join("\n"),
   );
 });
+
+test("document import rejects DOCX entries that inflate past the size limit (zip bomb)", async () => {
+  const { extractTextFromDocuments, MAX_DOCX_XML_ENTRY_BYTES, MAX_DOCX_XML_TOTAL_BYTES } =
+    await importDocumentImport();
+  const docxFile = (files) =>
+    new File([zipSync(files, { level: 9 })], "bomb.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+
+  // One huge entry: compresses to a few KB but declares > 16MB uncompressed.
+  const hugeEntry = new Uint8Array(MAX_DOCX_XML_ENTRY_BYTES + 1).fill(0x20);
+  const singleBomb = docxFile({ "word/document.xml": hugeEntry });
+  assert.ok(singleBomb.size < 100 * 1024, "fixture should be a small compressed file");
+  await assert.rejects(extractTextFromDocuments([singleBomb]), /解压后内容过大/);
+
+  // Several entries that are each under the per-entry cap but together exceed the total.
+  const part = new Uint8Array(Math.ceil(MAX_DOCX_XML_TOTAL_BYTES / 3) + 1).fill(0x20);
+  const splitBomb = docxFile({
+    "word/document.xml": part,
+    "word/header1.xml": part,
+    "word/footer1.xml": part,
+  });
+  await assert.rejects(extractTextFromDocuments([splitBomb]), /解压后内容过大/);
+
+  // Big entries that are not read (e.g. media) do not count.
+  const withMedia = docxFile({
+    "word/document.xml": strToU8(
+      '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>第 1 题</w:t></w:r></w:p></w:body></w:document>',
+    ),
+    "word/media/image1.png": hugeEntry,
+  });
+  const pages = await extractTextFromDocuments([withMedia]);
+  assert.equal(pages[0].text, "第 1 题");
+});
