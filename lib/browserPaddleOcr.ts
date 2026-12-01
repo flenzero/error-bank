@@ -1,6 +1,7 @@
 import type { ImportTextPage } from "@/lib/importTextBatches";
 import { formatBytes } from "@/lib/imageImportLimits";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
+import { ocrLinesToText } from "@/lib/ocrTableLayout";
 import { detectOptionStrips, mergeOptionStripTexts } from "@/lib/optionStripDetect";
 import type { PaddleOptions, PaddleOcrService } from "ppu-paddle-ocr/web";
 
@@ -108,7 +109,9 @@ export async function runBrowserOcr(
       prepared.fullCanvas,
       RECOGNIZE_WITHOUT_LIBRARY_CACHE,
     );
-    let bestText = fullResult.text ?? "";
+    // Rebuild from per-box results so aligned columns come back as a table.
+    let bestText =
+      (fullResult.lines?.length ? ocrLinesToText(fullResult.lines) : "") || fullResult.text || "";
 
     if (prepared.optionStripCanvases.length >= 2) {
       const stripTexts: string[] = [];

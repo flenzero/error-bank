@@ -1,4 +1,5 @@
 import { strFromU8, unzipSync } from "fflate";
+import { formatMarkdownTable, looksLikeOptionCell } from "./markdownTable";
 
 export type DocumentTextPage = {
   fileName: string;
@@ -96,7 +97,101 @@ function extractDocxText(bytes: Uint8Array): string {
   return cleanupImportedText(paragraphs.join("\n"));
 }
 
+/** Body text in document order; each top-level <w:tbl> becomes one block. */
 function extractParagraphsFromDocumentXml(xml: string): string[] {
+  const blocks: string[] = [];
+  let cursor = 0;
+  for (const table of findTopLevelElements(xml, "w:tbl")) {
+    blocks.push(...extractPlainParagraphs(xml.slice(cursor, table.start)));
+    blocks.push(...tableXmlToBlocks(xml.slice(table.start, table.end)));
+    cursor = table.end;
+  }
+  blocks.push(...extractPlainParagraphs(xml.slice(cursor)));
+  return blocks;
+}
+
+type ElementSpan = { start: number; end: number };
+
+/** Outermost <tag>…</tag> spans, so nested tables stay inside their cell. */
+function findTopLevelElements(xml: string, tag: string): ElementSpan[] {
+  const spans: ElementSpan[] = [];
+  const tagRe = new RegExp(`<(/?)${tag}(?=[\\s>/])[^>]*?(/?)>`, "g");
+  let depth = 0;
+  let start = -1;
+
+  for (const match of xml.matchAll(tagRe)) {
+    const isClose = match[1] === "/";
+    const isSelfClosing = match[2] === "/";
+    if (isSelfClosing) continue;
+    if (!isClose) {
+      if (depth === 0) start = match.index;
+      depth += 1;
+      continue;
+    }
+    if (depth === 0) continue;
+    depth -= 1;
+    if (depth === 0 && start >= 0) {
+      spans.push({ start, end: match.index + match[0].length });
+      start = -1;
+    }
+  }
+
+  return spans;
+}
+
+function readIntAttribute(xml: string, tag: string): number {
+  const match = xml.match(new RegExp(`<${tag}\\b[^>]*\\bw:val="(\\d+)"`));
+  return match ? Number(match[1]) : 0;
+}
+
+function cellProperties(cellXml: string): string {
+  const firstParagraph = cellXml.search(/<w:(?:p|tbl)\b/);
+  return firstParagraph >= 0 ? cellXml.slice(0, firstParagraph) : cellXml;
+}
+
+/**
+ * Real data tables become a Markdown table. One-column layout tables and
+ * grids of choice options ("A. 100 | B. 125") stay as plain lines, which is
+ * what the question parser expects.
+ */
+function tableXmlToBlocks(tableXml: string): string[] {
+  const grid: string[][] = [];
+
+  for (const rowSpan of findTopLevelElements(tableXml, "w:tr")) {
+    const rowXml = tableXml.slice(rowSpan.start, rowSpan.end);
+    const row: string[] = [];
+    const firstCell = rowXml.search(/<w:tc\b/);
+    const skipBefore = readIntAttribute(firstCell >= 0 ? rowXml.slice(0, firstCell) : "", "w:gridBefore");
+    for (let index = 0; index < skipBefore; index += 1) row.push("");
+
+    for (const cellSpan of findTopLevelElements(rowXml, "w:tc")) {
+      const cellXml = rowXml.slice(cellSpan.start, cellSpan.end);
+      const properties = cellProperties(cellXml);
+      const span = Math.max(1, readIntAttribute(properties, "w:gridSpan"));
+      const vMerge = properties.match(/<w:vMerge\b([^>]*)\/?>/);
+      const continuesAbove = Boolean(vMerge) && !/w:val="restart"/.test(vMerge?.[1] ?? "");
+      const column = row.length;
+      const text = continuesAbove
+        ? (grid[grid.length - 1]?.[column] ?? "")
+        : extractPlainParagraphs(cellXml).join("\n");
+      row.push(text);
+      for (let extra = 1; extra < span; extra += 1) row.push("");
+    }
+
+    if (row.some((cell) => cell.trim())) grid.push(row);
+  }
+
+  const columnCount = Math.max(0, ...grid.map((row) => row.filter((cell) => cell.trim()).length));
+  const cells = grid.flat().filter((cell) => cell.trim());
+  const optionCells = cells.filter(looksLikeOptionCell).length;
+  if (columnCount < 2 || optionCells * 2 >= cells.length) {
+    return cells.flatMap((cell) => cell.split("\n"));
+  }
+
+  return [formatMarkdownTable(grid)];
+}
+
+function extractPlainParagraphs(xml: string): string[] {
   const paragraphs: string[] = [];
   const paragraphMatches = xml.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g);
 

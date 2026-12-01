@@ -68,6 +68,7 @@ import {
   type ImportTextPage,
 } from "@/lib/importTextBatches";
 import { runBrowserOcr } from "@/lib/browserPaddleOcr";
+import { RichText } from "./RichText";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
 import {
   annotateImportDuplicates,
@@ -1846,8 +1847,8 @@ function ExamResultScreen(props: {
               </div>
               <QuestionBody question={question} />
               <div className="answer-grid">
-                <p><b>你的答案</b>{formatAnswerByValues(question, answer)}</p>
-                <p><b>正确答案</b>{formatAnswer(question)}</p>
+                <p><b>你的答案</b><RichText text={formatAnswerByValues(question, answer)} /></p>
+                <p><b>正确答案</b><RichText text={formatAnswer(question)} /></p>
               </div>
               <AnswerPanel question={question} onQuestionUpdated={props.onQuestionUpdated} />
             </article>
@@ -2326,7 +2327,7 @@ function ImportSheet(props: {
                     <span>{QUESTION_TYPE_LABEL[item.question.type]}</span>
                     <span>{item.question.category || "未分类"}</span>
                   </label>
-                  <h3>{item.question.stem}</h3>
+                  <h3><RichText text={item.question.stem} /></h3>
                   {item.question.options && item.question.options.length > 0 ? (
                     <div className="import-options">
                       {item.question.options.map((option) => (
@@ -2339,7 +2340,7 @@ function ImportSheet(props: {
                   ) : null}
                   <p className="import-answer">
                     <b>答案</b>
-                    {formatImportAnswer(item.question)}
+                    <RichText text={formatImportAnswer(item.question)} />
                   </p>
                   {item.duplicate ? (
                     <p className="duplicate-note">
@@ -2361,11 +2362,11 @@ function ImportSheet(props: {
                     <div className="import-explanation-diff">
                       <div>
                         <b>原解析</b>
-                        <p>{item.duplicate.explanation.trim() || "（无）"}</p>
+                        <p><RichText text={item.duplicate.explanation.trim() || "（无）"} /></p>
                       </div>
                       <div>
                         <b>新解析</b>
-                        <p>{(item.question.explanation ?? "").trim() || "（无）"}</p>
+                        <p><RichText text={(item.question.explanation ?? "").trim() || "（无）"} /></p>
                       </div>
                       <label className="select-line">
                         <input
@@ -2660,12 +2661,12 @@ function CompareQuestionSide({ label, question }: { label: string; question: Que
       {question.note ? (
         <p className="import-answer note-line">
           <b>注释</b>
-          {question.note}
+          <RichText text={question.note} />
         </p>
       ) : null}
       <p className="import-answer">
         <b>答案</b>
-        {formatAnswer(question)}
+        <RichText text={formatAnswer(question)} />
       </p>
     </div>
   );
@@ -2680,23 +2681,23 @@ function EssayPrompt({
 }) {
   if (question.type !== "essay") {
     const Title = titleTag;
-    return <Title>{question.stem}</Title>;
+    return <Title><RichText text={question.stem} /></Title>;
   }
 
   const parsed = parseEssayQuestion(question);
   const visibleParts = parsed.parts.filter((part) => part.label || part.prompt);
   if (!parsed.passage && visibleParts.length <= 1) {
     const Title = titleTag;
-    return <Title>{question.stem}</Title>;
+    return <Title><RichText text={question.stem} /></Title>;
   }
 
   return (
     <span className="essay-prompt">
-      {parsed.passage ? <span className="essay-passage">{parsed.passage}</span> : null}
+      {parsed.passage ? <span className="essay-passage"><RichText text={parsed.passage} /></span> : null}
       {visibleParts.map((part, index) => (
         <span className="essay-part" key={`${part.label}-${index}`}>
           {part.label ? <b>{part.label}</b> : null}
-          {part.prompt}
+          <RichText text={part.prompt} />
         </span>
       ))}
     </span>
@@ -2833,7 +2834,7 @@ function AnswerPanel({
     <div className="answer-panel">
       <div className="answer-item">
         <b>答案</b>
-        <span className="answer-text">{formatAnswer(displayQuestion)}</span>
+        <span className="answer-text"><RichText text={formatAnswer(displayQuestion)} /></span>
       </div>
       {displayQuestion.note ? (
         <div className="answer-item note-answer-item">
@@ -2841,7 +2842,7 @@ function AnswerPanel({
             <b>自定义注释</b>
             <StickyNote size={16} />
           </div>
-          <span className="answer-text">{displayQuestion.note}</span>
+          <span className="answer-text"><RichText text={displayQuestion.note} /></span>
         </div>
       ) : null}
       <div className="answer-item">
@@ -2857,13 +2858,13 @@ function AnswerPanel({
             {isBusy ? "生成中" : displayQuestion.aiExplanation ? "重新生成" : "AI解析"}
           </button>
         </div>
-        <span className="answer-text">{displayQuestion.explanation || "暂无原解析"}</span>
+        <span className="answer-text"><RichText text={displayQuestion.explanation || "暂无原解析"} /></span>
       </div>
       {displayQuestion.aiExplanation || isBusy || errorMessage ? (
         <div className="answer-item ai-answer-item">
           <b>AI解析</b>
           <span className="answer-text">
-            {isBusy ? "正在生成更清楚的解析..." : displayQuestion.aiExplanation}
+            {isBusy ? "正在生成更清楚的解析..." : <RichText text={displayQuestion.aiExplanation} />}
           </span>
           {displayQuestion.aiEvidence ? (
             <span className="evidence-text">

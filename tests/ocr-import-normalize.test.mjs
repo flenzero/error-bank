@@ -11,8 +11,11 @@ async function importOcrNormalize() {
 
   try {
     await transpileLibModule("importTextBatches", tempDir);
+    await transpileLibModule("markdownTable", tempDir);
     await transpileLibModule("ocrImportNormalize", tempDir, (source) =>
-      source.replace('from "./importTextBatches"', 'from "./importTextBatches.cjs"'),
+      source
+        .replace('from "./importTextBatches"', 'from "./importTextBatches.cjs"')
+        .replace('from "./markdownTable"', 'from "./markdownTable.cjs"'),
     );
 
     return await import(pathToFileURL(join(tempDir, "ocrImportNormalize.cjs")).href);
@@ -116,4 +119,65 @@ test("OCR normalize rebuilds missing options from explanation phrases", async ()
   assert.doesNotMatch(text, /斯尔免费题库/);
   assert.doesNotMatch(text, /Hel 67/);
   assert.doesNotMatch(text, /内标记/);
+});
+
+test("OCR normalize keeps Markdown tables intact", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "1. 根据下表，甲公司应确认的收入为（ ）万元。",
+      "| 项目 | 金额 |",
+      "|-|-|",
+      "| 设置费 | 100 |",
+      "| 服务费 | 25 |",
+      "A. 100",
+      "B. 125",
+      "参考答案：B",
+    ].join("\n"),
+  );
+
+  assert.match(
+    text,
+    /\| 项目 \| 金额 \|\n\| --- \| --- \|\n\| 设置费 \| 100 \|\n\| 服务费 \| 25 \|/,
+  );
+  assert.match(text, /A\. 100\nB\. 125/);
+  assert.match(text, /参考答案:B/);
+});
+
+test("OCR normalize turns tab-separated rows into a table but keeps tab-aligned options", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "1. 根据下表计算利润（ ）。",
+      "项目\t2023年\t2024年",
+      "收入\t500\t650",
+      "成本\t300\t420",
+      "A. 100\tB. 200",
+      "C. 230\tD. 300",
+      "答案：C",
+    ].join("\n"),
+  );
+
+  assert.match(
+    text,
+    /\| 项目 \| 2023年 \| 2024年 \|\n\| --- \| --- \| --- \|\n\| 收入 \| 500 \| 650 \|\n\| 成本 \| 300 \| 420 \|/,
+  );
+  assert.match(text, /A\. 100\tB\. 200\nC\. 230\tD\. 300/);
+});
+
+test("OCR normalize only drops toolbar lines, not text that mentions 设置", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    ["设置", "内标记  设置", "股权质押的设置", "设置费", "参考答案", "ABD"].join("\n"),
+  );
+
+  assert.deepEqual(text.split("\n"), ["股权质押的设置", "设置费", "参考答案", "ABD"]);
+});
+
+test("OCR normalize output is stable when run twice", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const once = normalizeOcrImportText(
+    ["题干", "| a | b |", "| 1 | 2 |", "项目\t金额", "收入\t5"].join("\n"),
+  );
+  assert.equal(normalizeOcrImportText(once), once);
 });

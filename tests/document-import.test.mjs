@@ -16,16 +16,27 @@ async function importDocumentImport() {
     );
     const source = (
       await readFile(new URL("../lib/documentImport.ts", import.meta.url), "utf8")
-    ).replace('from "fflate"', `from ${JSON.stringify(fflatePath)}`);
-    const result = ts.transpileModule(source, {
-      compilerOptions: {
-        esModuleInterop: true,
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2022,
-      },
-    });
+    )
+      .replace('from "fflate"', `from ${JSON.stringify(fflatePath)}`)
+      .replace('from "./markdownTable"', 'from "./markdownTable.cjs"');
+    const tableSource = await readFile(
+      new URL("../lib/markdownTable.ts", import.meta.url),
+      "utf8",
+    );
+    const compilerOptions = {
+      esModuleInterop: true,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    };
 
-    await writeFile(join(tempDir, "documentImport.cjs"), result.outputText);
+    await writeFile(
+      join(tempDir, "markdownTable.cjs"),
+      ts.transpileModule(tableSource, { compilerOptions }).outputText,
+    );
+    await writeFile(
+      join(tempDir, "documentImport.cjs"),
+      ts.transpileModule(source, { compilerOptions }).outputText,
+    );
     return await import(pathToFileURL(join(tempDir, "documentImport.cjs")).href);
   } finally {
     await rm(tempDir, { recursive: true, force: true });
@@ -68,4 +79,98 @@ test("document import accepts plain text files", async () => {
   ]);
 
   assert.equal(pages[0].text, "第一题\n\n答案：A");
+});
+
+function docxFile(bodyXml) {
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+      <w:body>${bodyXml}</w:body>
+    </w:document>`;
+  const docx = zipSync({
+    "[Content_Types].xml": strToU8(""),
+    "word/document.xml": strToU8(documentXml),
+  });
+  return new File([docx], "表格.docx", {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+}
+
+const p = (text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+const tc = (inner, props = "") => `<w:tc><w:tcPr><w:tcW w:w="2000"/>${props}</w:tcPr>${inner}</w:tc>`;
+const tr = (...cells) => `<w:tr><w:trPr/>${cells.join("")}</w:tr>`;
+const tbl = (...rows) =>
+  `<w:tbl><w:tblPr><w:tblW w:w="0"/></w:tblPr><w:tblGrid><w:gridCol/></w:tblGrid>${rows.join("")}</w:tbl>`;
+
+test("document import turns Word tables into Markdown tables in document order", async () => {
+  const { extractTextFromDocuments } = await importDocumentImport();
+  const pages = await extractTextFromDocuments([
+    docxFile(
+      [
+        p("1. 根据下表，甲公司应确认的收入为（ ）万元。"),
+        tbl(
+          tr(tc(p("项目")), tc(p("金额"))),
+          tr(tc(p("设置费")), tc(p("100"))),
+          tr(tc(p("服务费") + p("（含税）")), tc(p("25"))),
+        ),
+        p("A. 100"),
+        p("B. 125"),
+        p("答案：B"),
+      ].join(""),
+    ),
+  ]);
+
+  assert.equal(
+    pages[0].text,
+    [
+      "1. 根据下表，甲公司应确认的收入为（ ）万元。",
+      "| 项目 | 金额 |",
+      "| --- | --- |",
+      "| 设置费 | 100 |",
+      "| 服务费<br>（含税） | 25 |",
+      "A. 100",
+      "B. 125",
+      "答案：B",
+    ].join("\n"),
+  );
+});
+
+test("document import handles merged cells and nested tables", async () => {
+  const { extractTextFromDocuments } = await importDocumentImport();
+  const pages = await extractTextFromDocuments([
+    docxFile(
+      tbl(
+        tr(tc(p("年度"), '<w:gridSpan w:val="2"/>'), tc(p("备注"))),
+        tr(tc(p("2023"), '<w:vMerge w:val="restart"/>'), tc(p("上半年")), tc(tbl(tr(tc(p("内表")))))),
+        tr(tc(p(""), "<w:vMerge/>"), tc(p("下半年")), tc(p("无"))),
+      ),
+    ),
+  ]);
+
+  assert.equal(
+    pages[0].text,
+    [
+      "| 年度 |  | 备注 |",
+      "| --- | --- | --- |",
+      "| 2023 | 上半年 | 内表 |",
+      "| 2023 | 下半年 | 无 |",
+    ].join("\n"),
+  );
+});
+
+test("document import keeps option grids and one-column tables as plain lines", async () => {
+  const { extractTextFromDocuments } = await importDocumentImport();
+  const pages = await extractTextFromDocuments([
+    docxFile(
+      [
+        p("2. 下列说法正确的是（ ）。"),
+        tbl(tr(tc(p("A. 甲")), tc(p("B. 乙"))), tr(tc(p("C. 丙")), tc(p("D. 丁")))),
+        tbl(tr(tc(p("注意：本题为改编题")))),
+      ].join(""),
+    ),
+  ]);
+
+  assert.equal(
+    pages[0].text,
+    ["2. 下列说法正确的是（ ）。", "A. 甲", "B. 乙", "C. 丙", "D. 丁", "注意：本题为改编题"].join("\n"),
+  );
 });

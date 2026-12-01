@@ -1,3 +1,4 @@
+import { hasMarkdownTable, parseRichText, splitCellLines, type TableBlock } from "./markdownTable";
 import { QUESTION_TYPE_LABEL, QUESTION_TYPES, type Bank, type Question } from "./types";
 
 type ParagraphOptions = {
@@ -17,6 +18,8 @@ type ZipFile = {
 const encoder = new TextEncoder();
 const FONT_FAMILY = "PingFang SC";
 const DIVIDER = "──────────────────────────────────────────────────";
+// A4 width (11906) minus the 1020 left and right page margins, in twips.
+const CONTENT_WIDTH_TWIPS = 9866;
 
 export function buildBankExportDocx(bank: Bank, questions: Question[]): Uint8Array {
   const now = new Date();
@@ -113,23 +116,25 @@ export function buildBankExportDocx(bank: Bank, questions: Question[]): Uint8Arr
           }),
         );
         body.push(paragraph(`[${question.category || "未分类"}]`, { size: 20 }));
-        for (const line of splitLines(question.stem)) {
-          body.push(paragraph(line, { size: 20 }));
-        }
+        body.push(...richBlocks(question.stem, { size: 20 }));
         for (const option of question.options) {
           body.push(paragraph(`${option.id}. ${option.text}`, { size: 20 }));
         }
-        body.push(
-          paragraph(`✅ 正确答案：${formatAnswer(question)}`, {
-            size: 21,
-            color: "008000",
-            bold: true,
-          }),
-        );
-        body.push(paragraph("📖 原解析", { size: 20, color: "800000", bold: true }));
-        for (const line of splitLines(question.explanation || "暂无原解析")) {
-          body.push(paragraph(line, { size: 20 }));
+        const answerText = formatAnswer(question);
+        if (hasMarkdownTable(answerText)) {
+          body.push(paragraph("✅ 正确答案：", { size: 21, color: "008000", bold: true }));
+          body.push(...richBlocks(answerText, { size: 20 }));
+        } else {
+          body.push(
+            paragraph(`✅ 正确答案：${answerText}`, {
+              size: 21,
+              color: "008000",
+              bold: true,
+            }),
+          );
         }
+        body.push(paragraph("📖 原解析", { size: 20, color: "800000", bold: true }));
+        body.push(...richBlocks(question.explanation || "暂无原解析", { size: 20 }));
 
         const noteLines = splitLines(question.note);
         const aiExplanationLines = splitLines(question.aiExplanation);
@@ -137,16 +142,12 @@ export function buildBankExportDocx(bank: Bank, questions: Question[]): Uint8Arr
 
         if (noteLines.length > 0) {
           body.push(paragraph("🗒️ 自定义注释", { size: 20, color: "C55A11", bold: true }));
-          for (const line of noteLines) {
-            body.push(paragraph(line, { size: 20 }));
-          }
+          body.push(...richBlocks(question.note, { size: 20 }));
         }
 
         if (aiExplanationLines.length > 0) {
           body.push(paragraph("🤖 AI解析", { size: 20, color: "8064A2", bold: true }));
-          for (const line of aiExplanationLines) {
-            body.push(paragraph(line, { size: 20 }));
-          }
+          body.push(...richBlocks(question.aiExplanation, { size: 20 }));
           if (aiEvidenceLines.length > 0) {
             body.push(paragraph("🔎 依据来源", { size: 18, color: "666666", bold: true }));
             for (const line of aiEvidenceLines) {
@@ -215,6 +216,54 @@ function splitLines(value: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/** Text lines become paragraphs; Markdown tables become real Word tables. */
+function richBlocks(text: string, options: ParagraphOptions = {}): string[] {
+  if (!hasMarkdownTable(text)) {
+    return splitLines(text).map((line) => paragraph(line, options));
+  }
+  return parseRichText(text).flatMap((block) =>
+    block.kind === "text"
+      ? splitLines(block.text).map((line) => paragraph(line, options))
+      : [tableXml(block, options.size ?? 20), paragraph("", { size: 8, after: 60 })],
+  );
+}
+
+function tableXml(block: TableBlock, size: number): string {
+  const columnCount = Math.max(1, block.header.length, ...block.rows.map((row) => row.length));
+  const columnWidth = Math.floor(CONTENT_WIDTH_TWIPS / columnCount);
+  const border = (side: string) =>
+    `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="BFBFBF"/>`;
+  const cell = (value: string, header: boolean) =>
+    [
+      "<w:tc>",
+      `<w:tcPr><w:tcW w:w="${columnWidth}" w:type="dxa"/>`,
+      header ? '<w:shd w:val="clear" w:color="auto" w:fill="F2F2F2"/>' : "",
+      "</w:tcPr>",
+      ...splitCellLines(value).map((line) => paragraph(line, { size, bold: header })),
+      "</w:tc>",
+    ].join("");
+  const row = (cells: string[], header: boolean) =>
+    [
+      "<w:tr>",
+      header ? "<w:trPr><w:tblHeader/></w:trPr>" : "",
+      ...Array.from({ length: columnCount }, (_, index) => cell(cells[index] ?? "", header)),
+      "</w:tr>",
+    ].join("");
+
+  return [
+    "<w:tbl>",
+    "<w:tblPr>",
+    `<w:tblW w:w="${columnWidth * columnCount}" w:type="dxa"/>`,
+    `<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(border).join("")}</w:tblBorders>`,
+    '<w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>',
+    "</w:tblPr>",
+    `<w:tblGrid>${Array.from({ length: columnCount }, () => `<w:gridCol w:w="${columnWidth}"/>`).join("")}</w:tblGrid>`,
+    row(block.header, true),
+    ...block.rows.map((cells) => row(cells, false)),
+    "</w:tbl>",
+  ].join("");
 }
 
 function paragraph(text: string, options: ParagraphOptions = {}): string {

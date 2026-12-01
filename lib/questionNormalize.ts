@@ -106,8 +106,20 @@ function extractInlineChoiceOptions(stem: string): { stem: string; options: Opti
   return extractLetterChoiceOptions(stem) ?? extractMarkChoiceOptions(stem);
 }
 
+/**
+ * Blank out Markdown table rows (same length, so indexes still line up) so a
+ * cell such as "A. 甲公司" is not read as an inline option marker.
+ */
+function maskTableRows(text: string): string {
+  if (!text.includes("|")) return text;
+  return text
+    .split("\n")
+    .map((line) => (line.trimStart().startsWith("|") ? "#".repeat(line.length) : line))
+    .join("\n");
+}
+
 function extractLetterChoiceOptions(stem: string): { stem: string; options: OptionItem[] } | null {
-  const normalized = stem.normalize("NFKC");
+  const normalized = maskTableRows(stem.normalize("NFKC"));
   const markers = Array.from(normalized.matchAll(INLINE_OPTION_MARKER_RE), (match) => ({
     id: (match[2] ?? match[3] ?? "").toUpperCase(),
     markerStart: match.index + match[1].length,

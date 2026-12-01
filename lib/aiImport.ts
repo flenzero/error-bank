@@ -54,7 +54,7 @@ const IMPORT_SCHEMA = {
           },
           stem: {
             type: "string",
-            description: "完整题干。不要包含答案或解析。",
+            description: "完整题干。不要包含答案或解析。题干里的表格用 Markdown 表格保留，行与行之间用换行符分隔。",
           },
           options: {
             type: "array",
@@ -85,6 +85,12 @@ const IMPORT_SCHEMA = {
 } as const;
 
 const TEXT_IMPORT_MAX_TOKENS = 12000;
+
+const TABLE_IMPORT_RULE = [
+  "表格规则：题干、选项、参考答案或解析里如果有表格，必须用 Markdown 表格完整保留在对应字段中（通常放在 stem 的题目描述之后）：",
+  "第一行表头，第二行 | --- | --- |，每行一条、行与行之间用换行符分隔，单元格内容一字不改，单元格内换行写成 <br>。",
+  "输入里已有的 Markdown 表格（以 | 开头的连续行）要原样复制；图片里的表格要逐格转写。不要把表格改写成句子，不要把表格行当作选项，也不要为了“合并成一个字符串”而把表格压成一行。",
+].join("\n");
 
 export async function recognizeQuestionsFromImages(
   files: File[],
@@ -127,6 +133,7 @@ export async function recognizeQuestionsFromImages(
               type: "input_text",
               text: aiConfig.prompts.imageImport,
             },
+            { type: "input_text", text: TABLE_IMPORT_RULE },
             ...(guidanceText
               ? [{ type: "input_text", text: guidanceText }]
               : []),
@@ -234,6 +241,7 @@ export async function recognizeQuestionsFromText(
               "答案、解析、知识点可能在题目后方，也可能写成“答案：”“正确答案：”“参考答案：”“解析：”。题干不要包含答案或解析。",
               "只跳过缺少题干、缺少选择题选项、缺少客观题答案等无法入库的题目；不要跳过已经具备题干、选项和答案的完整题。",
               "不要猜缺失答案。不要合并相邻题目。不要把同一道题重复输出。",
+              TABLE_IMPORT_RULE,
             ].join("\n"),
           },
           {

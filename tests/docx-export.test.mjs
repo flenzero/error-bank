@@ -11,8 +11,11 @@ async function importDocxExport() {
 
   try {
     await transpileLibModule("types", tempDir);
+    await transpileLibModule("markdownTable", tempDir);
     await transpileLibModule("docxExport", tempDir, (source) =>
-      source.replace('from "./types"', 'from "./types.cjs"'),
+      source
+        .replace('from "./types"', 'from "./types.cjs"')
+        .replace('from "./markdownTable"', 'from "./markdownTable.cjs"'),
     );
 
     return await import(pathToFileURL(join(tempDir, "docxExport.cjs")).href);
@@ -88,4 +91,55 @@ test("Word export places AI analysis after the original explanation", async () =
   assert.match(documentText, /这道题复习时要注意 AI 解析和原解析的区别。/);
   assert.match(documentText, /AI 给出的分层解析。/);
   assert.match(documentText, /依据题干与既定答案。/);
+});
+
+test("Word export writes Markdown tables as real Word tables", async () => {
+  const { buildBankExportDocx } = await importDocxExport();
+  const docx = buildBankExportDocx(
+    {
+      id: "bank-1",
+      name: "表格题库",
+      createdAt: "2026-07-24T00:00:00.000Z",
+      updatedAt: "2026-07-24T00:00:00.000Z",
+      total: 1,
+      counts: { single: 1, multiple: 0, judge: 0, essay: 0 },
+    },
+    [
+      {
+        id: "question-1",
+        bankId: "bank-1",
+        type: "single",
+        category: "表格",
+        stem: [
+          "根据下表，营业利润为（ ）万元。",
+          "| 项目 | 金额 |",
+          "| --- | --- |",
+          "| 收入 | 500 |",
+          "| 成本<br>（含税） | 300 |",
+        ].join("\n"),
+        options: [
+          { id: "A", text: "200" },
+          { id: "B", text: "800" },
+        ],
+        answer: ["A"],
+        explanation: "收入减成本。",
+        note: "",
+        aiExplanation: "",
+        aiEvidence: "",
+        source: "ai",
+        fingerprint: "question-1",
+        createdAt: "2026-07-24T00:00:00.000Z",
+        updatedAt: "2026-07-24T00:00:00.000Z",
+      },
+    ],
+  );
+
+  const documentText = new TextDecoder().decode(docx);
+  assert.equal((documentText.match(/<w:tbl>/g) ?? []).length, 1);
+  assert.equal((documentText.match(/<w:tr>/g) ?? []).length, 3);
+  assert.match(documentText, /<w:tblHeader\/>/);
+  assert.match(documentText, />项目<\/w:t>/);
+  assert.match(documentText, />成本<\/w:t>[\s\S]*?>（含税）<\/w:t>/);
+  assert.doesNotMatch(documentText, /\| 项目 \|/);
+  assert.ok(documentText.indexOf("根据下表") < documentText.indexOf("<w:tbl>"));
 });

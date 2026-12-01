@@ -1814,3 +1814,56 @@ button:disabled {
     min-height: 44px;
   }
 }
+
+/* Markdown tables inside question text (see app/components/RichText.tsx). */
+.rich-text {
+  display: block;
+  min-width: 0;
+}
+
+.rich-text-block {
+  display: block;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.rich-table-scroll {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.rich-table {
+  display: table;
+  border-collapse: collapse;
+  font-size: 0.88em;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: normal;
+  background: var(--surface);
+}
+
+.rich-table-row {
+  display: table-row;
+}
+
+.rich-table-cell {
+  display: table-cell;
+  min-width: 3.5em;
+  max-width: 18em;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  /* Chinese still wraps per character; numbers and words stay whole and the
+     wrapper scrolls sideways instead. */
+  overflow-wrap: normal;
+}
+
+.rich-table-head .rich-table-cell {
+  color: var(--ink);
+  font-weight: 800;
+  background: var(--soft);
+}

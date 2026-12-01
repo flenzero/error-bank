@@ -1,4 +1,5 @@
 import { cleanupImportText } from "./importTextBatches";
+import { convertTabSeparatedTables, protectTables, restoreTables } from "./markdownTable";
 
 const CHECK_MARK_PREFIX_RE = /^[√✓✔☑ⅤⅴvVyYＶ]\s*[)）．．、:：|｜]?\s*/u;
 const CROSS_MARK_PREFIX_RE = /^[×✕✗✘ｘxXＸ]\s*[)）．．、:：|｜]?\s*/u;
@@ -19,7 +20,11 @@ const SHORT_OPTION_CANDIDATE_RE =
  */
 export function normalizeOcrImportText(text: string): string {
   let normalized = cleanupImportText(text).normalize("NFKC");
-  normalized = normalized
+  normalized = convertTabSeparatedTables(normalized);
+  // Tables are set aside so the line-based quiz-screenshot rules below
+  // cannot drop numeric cells, separator rows or short rows.
+  const protectedText = protectTables(normalized);
+  normalized = protectedText.text
     .replace(/\*\*(.+?)\*\*/g, "$1")
     .replace(/^#{1,6}\s*/gm, "")
     .replace(/^\s*[-*]\s+/gm, "");
@@ -29,7 +34,20 @@ export function normalizeOcrImportText(text: string): string {
   normalized = rewriteCheckmarkOptionBlocks(normalized);
   normalized = dropOcrNoiseLines(normalized);
   normalized = reconstructOptionsFromExplanation(normalized);
-  return cleanupImportText(normalized);
+  return cleanupImportText(restoreTables(normalized, protectedText.tables));
+}
+
+const APP_CHROME_WORD_RE = /内标记|标记|设置|收藏|纠错|分享/gu;
+
+/** "标记", "设置", "内标记 | 人@ 设置": toolbar rows, not question text such as "设置费". */
+function isToolbarLine(trimmed: string): boolean {
+  const words = new Set(trimmed.match(APP_CHROME_WORD_RE) ?? []);
+  if (words.size === 0 || trimmed.length > 24) return false;
+  if (words.size >= 2) return true;
+  const rest = trimmed
+    .replace(APP_CHROME_WORD_RE, "")
+    .replace(/[\s\p{P}\p{S}\d]/gu, "");
+  return rest.length === 0;
 }
 
 function stripQuizAppChrome(text: string): string {
@@ -42,10 +60,14 @@ function stripQuizAppChrome(text: string): string {
         return false;
       }
       if (/斯尔|免费题库|题库\s*$/u.test(trimmed) && trimmed.length <= 20) return false;
-      if (/(?:标记|设置)/.test(trimmed) && /(?:选择题|判断题|题库|内标记)/.test(trimmed)) {
+      if (
+        /(?:标记|设置)/.test(trimmed) &&
+        /(?:选择题|判断题|题库|内标记)/.test(trimmed) &&
+        trimmed.length <= 40
+      ) {
         return false;
       }
-      if (/标记|设置/.test(trimmed) && trimmed.length <= 24) return false;
+      if (isToolbarLine(trimmed)) return false;
       if (/^OO+$/i.test(trimmed)) return false;
       if (/^AI老师$/u.test(trimmed)) return false;
       if (/^\d{1,2}\/\d{1,2}$/.test(trimmed)) return false;
@@ -112,7 +134,10 @@ function rewriteCheckmarkOptionBlocks(text: string): string {
   return output.join("\n");
 }
 
+const BARE_ANSWER_HEADER_RE = /^(?:参考答案|正确答案|答案)\s*[:：]?$/u;
+
 function dropOcrNoiseLines(text: string): string {
+  let previous = "";
   return text
     .split("\n")
     .map((line) => {
@@ -123,8 +148,12 @@ function dropOcrNoiseLines(text: string): string {
     .filter((line) => {
       const trimmed = line.trim();
       if (!trimmed) return true;
+      const afterAnswerHeader = BARE_ANSWER_HEADER_RE.test(previous);
+      previous = trimmed;
       if (SECTION_HEADER_RE.test(trimmed)) return true;
       if (LETTERED_OPTION_LINE_RE.test(trimmed)) return true;
+      // "参考答案\nABD" or "答案\n125": the short line is the answer, not noise.
+      if (afterAnswerHeader) return true;
       if (OCR_NOISE_LINE_RE.test(trimmed)) return false;
       if (/^[|｜\/\\·•=~-]{1,6}$/.test(trimmed)) return false;
       return true;

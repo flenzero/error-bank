@@ -182,3 +182,30 @@ test("judge import keeps yes and no style answers", async () => {
   assert.deepEqual(correct.answer, ["正确"]);
   assert.deepEqual(wrong.answer, ["错误"]);
 });
+
+test("table cells that start with option letters stay in the stem", async () => {
+  const { normalizeQuestionInput } = await importQuestionNormalize();
+  const stem = [
+    "根据下表，应选择的方案是（ ）。",
+    "| 方案 | 净现值 |",
+    "| --- | --- |",
+    "| A. 甲方案 | 120 |",
+    "| B. 乙方案 | 90 |",
+  ].join("\n");
+  const question = normalizeQuestionInput({
+    type: "single",
+    stem,
+    options: [
+      { id: "A", text: "甲方案" },
+      { id: "B", text: "乙方案" },
+    ],
+    answer: ["A"],
+    source: "ai",
+  });
+
+  assert.equal(question.stem, stem);
+  assert.deepEqual(question.options, [
+    { id: "A", text: "甲方案" },
+    { id: "B", text: "乙方案" },
+  ]);
+});
