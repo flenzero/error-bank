@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ErrorBankApp } from "./components/ErrorBankApp";
+import { PasscodeGate } from "./components/PasscodeGate";
 
 export const metadata: Metadata = {
   title: "小群错题",
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function Home() {
-  return <ErrorBankApp />;
+  return (
+    <PasscodeGate>
+      <ErrorBankApp />
+    </PasscodeGate>
+  );
 }

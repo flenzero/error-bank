@@ -1,4 +1,5 @@
 import { deleteBank, getBank, updateBank } from "@/lib/db";
+import { JSON_BODY_LIMITS, jsonError, parseBankName, readJsonBody } from "@/lib/requestGuards";
 
 export const runtime = "edge";
 
@@ -23,8 +24,8 @@ export async function GET(_: Request, context: RouteContext) {
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { bankId } = await context.params;
-    const body = (await request.json()) as { name?: string };
-    const bank = await updateBank(bankId, body.name ?? "");
+    const name = parseBankName(await readJsonBody(request, JSON_BODY_LIMITS.small));
+    const bank = await updateBank(bankId, name);
     return Response.json({ bank });
   } catch (error) {
     return jsonError(error, 400);
@@ -39,11 +40,4 @@ export async function DELETE(_: Request, context: RouteContext) {
   } catch (error) {
     return jsonError(error);
   }
-}
-
-function jsonError(error: unknown, status = 500) {
-  return Response.json(
-    { error: error instanceof Error ? error.message : "请求失败。" },
-    { status },
-  );
 }

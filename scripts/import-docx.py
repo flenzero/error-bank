@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 import re
 import subprocess
 import zipfile
@@ -375,9 +376,18 @@ def request_json(url, method="GET", payload=None):
             "--data",
             json.dumps(payload, ensure_ascii=False),
         ])
+    # When the app has APP_PASSCODE set, pass it as a Bearer token. Feed the
+    # header through stdin so the passcode does not show up in `ps` output.
+    passcode = os.environ.get("APP_PASSCODE", "").strip()
+    header_input = None
+    if passcode:
+        command.extend(["-H", "@-"])
+        header_input = f"Authorization: Bearer {passcode}\n"
     command.append(url)
 
-    completed = subprocess.run(command, check=False, capture_output=True, text=True)
+    completed = subprocess.run(
+        command, check=False, capture_output=True, text=True, input=header_input
+    )
     if completed.returncode != 0:
         raise RuntimeError(completed.stderr.strip() or f"{method} {url} failed")
 
