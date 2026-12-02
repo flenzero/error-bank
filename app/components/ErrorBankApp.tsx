@@ -81,6 +81,7 @@ import { AnswerContent, EssayPrompt } from "./EssayContent";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
 import {
   annotateImportDuplicates,
+  describeEssayMerge,
   hasAppendableEssayParts,
   questionHasCategory,
   splitCategories,
@@ -1200,7 +1201,7 @@ export function ErrorBankApp() {
       await refreshBanks();
       const parts: string[] = [];
       if (insertedTotal > 0) parts.push(`已添加 ${insertedTotal} 道题`);
-      if (appendedTotal > 0) parts.push(`续写 ${appendedTotal} 道大题`);
+      if (appendedTotal > 0) parts.push(`合并 ${appendedTotal} 道大题`);
       if (skippedTotal > 0) parts.push(`跳过 ${skippedTotal} 道重复题`);
       if (updatedTotal > 0) parts.push(`更新 ${updatedTotal} 道解析`);
       setNotice(`${parts.join("，") || "没有需要保存的题目"}。`);
@@ -2388,7 +2389,7 @@ function ImportSheet(props: {
               <span>
                 已选 {selectedCount} / {props.items.length}
                 {duplicateCount > 0 ? `，重复 ${duplicateCount}` : ""}
-                {appendableCount > 0 ? `，可续写 ${appendableCount}` : ""}
+                {appendableCount > 0 ? `，可合并 ${appendableCount}` : ""}
                 {updateableCount > 0 ? `，解析不同 ${updateableCount}` : ""}
               </span>
             </div>
@@ -2437,7 +2438,7 @@ function ImportSheet(props: {
                   {item.duplicate ? (
                     <p className="duplicate-note">
                       {hasAppendableEssayParts(item.duplicate)
-                        ? `题干与已有大题重复，将续写 ${item.duplicate.appendParts?.length} 个新小题`
+                        ? describeEssayMerge(item.duplicate)
                         : `相似度 ${Math.round(item.duplicate.similarity * 100)}%，疑似重复：${item.duplicate.stem}`}
                     </p>
                   ) : null}
@@ -2445,7 +2446,7 @@ function ImportSheet(props: {
                     <div className="import-append-parts">
                       {(item.duplicate?.appendParts ?? []).map((part, index) => (
                         <p key={`${item.tempId}-append-${index}`}>
-                          {[part.label, part.prompt].filter(Boolean).join(" ") || "新小题"}
+                          {[part.label, part.prompt].filter(Boolean).join(" ") || "小问"}
                         </p>
                       ))}
                     </div>

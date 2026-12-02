@@ -267,3 +267,185 @@ test("merged parts keep their numbers and only new or clashing parts are renumbe
   assert.match(clashing.stem, /（3） 计算D。$/);
   assert.match(clashing.answer[0], /（3） D=4$/);
 });
+
+// A shortened copy of a real import: one case with two sub-questions whose
+// requirements the AI wrote from the answers ("要求（根据答案整理）").
+const CASE_HEAD =
+  "补充例题 甲公司2×26年1月1日以定向增发本公司普通股股票的方式，取得乙公司80%的股权。甲公司定向增发普通股股票10000万股，市场价格每股为3元。";
+const CASE_LINES = [
+  "甲公司并购乙公司属于非同一控制下的企业合并，假定不考虑所得税、不考虑甲公司增发该普通股股票所发生的审计评估以及发行等相关的费用。",
+  "已知：",
+  "①乙公司股东权益总额为32 000万元，其中：",
+  "| 股本 | 20 000 万元 |",
+  "| --- | --- |",
+  "| 资本公积 | 8 000 万元 |",
+  "| 盈余公积 | 1 200 万元 |",
+  "| 未分配利润 | 2 800 万元 |",
+  "②购买日评估增值或减值的相关资料：应收账款账面价值3 920万元，公允价值3 820万元；存货账面价值20 000万元，公允价值21 100万元。",
+  "资料一：乙公司2×26年12月31日股东权益总额为38 000万元。",
+  "资料二：乙公司2×26年全年实现净利润10 500万元，当年提取盈余公积2 000万元、向股东分配现金股利4 500万元。",
+  "资料三：截至2×26年12月31日，应收账款按购买日评估确认的金额收回；购买日发生评估增值的存货，当年已全部实现对外销售。",
+];
+const CASE_ANSWER_1 = [
+  "母公司:个别财务报表",
+  "借:长期股权投资——乙公司 30 000(3×10 000)",
+  "贷:股本 10 000(面值)",
+  "资本公积——股本溢价 20 000(倒挤)",
+  "其中:合并商誉",
+];
+const CASE_ANSWER_1_TAIL = ["=30 000-33 000×80%", "=3 600(万元)"];
+const CASE_ANSWER_2 = [
+  "第一步:调整子公司的评估增值或评估减值",
+  "借:存货 1 100",
+  "贷:应收账款 100",
+  "资本公积 1 000(倒挤)",
+  "第二步:后续变动",
+  "借:营业成本 1 100",
+  "贷:存货 1 100",
+];
+
+function numberedCase({ head = false, tail = false, prompts = ["编制购买日合并财务报表相关的调整和抵销分录。", "编制2×26年12月31日合并财务报表相关的后续调整和抵销分录。"], answer2 = CASE_ANSWER_2 } = {}) {
+  const passage = [...(head ? [CASE_HEAD] : []), ...CASE_LINES, "要求（根据答案整理）："].join("\n");
+  const answer1 = [...CASE_ANSWER_1, ...(tail ? CASE_ANSWER_1_TAIL : [])].join("\n");
+  return {
+    type: "essay",
+    stem: `${passage}\n\n（1）${prompts[0]}\n\n（2）${prompts[1]}`,
+    answer: [`（1）${answer1}\n\n（2）${answer2.join("\n")}`],
+    explanation: "",
+    options: [],
+  };
+}
+
+const inBank = (question, id = "essay-1") => ({ ...question, id, fingerprint: "" });
+const count = (text, part) => text.split(part).length - 1;
+
+test("an unnumbered essay re-imported with numbered parts is reorganized, not appended to", async () => {
+  const { findImportDuplicate, hasAppendableEssayParts, mergeEssayInput, parseEssayQuestion } =
+    await importEssay();
+  // The bank copy has no sub-question labels: background, requirement and
+  // the whole answer are one block.
+  const block = {
+    type: "essay",
+    stem: [...CASE_LINES, "要求（根据答案整理）：编制购买日及2×26年合并财务报表相关调整、抵销分录。"].join("\n"),
+    answer: [[...CASE_ANSWER_1, "", ...CASE_ANSWER_2].join("\n")],
+    explanation: "",
+    options: [],
+  };
+  const numbered = numberedCase();
+
+  const match = findImportDuplicate(numbered, [inBank(block)]);
+  assert.equal(match?.questionId, "essay-1");
+  assert.equal(hasAppendableEssayParts(match), true);
+  assert.equal(match.merge.restructured, true);
+  assert.equal(match.merge.added, 0);
+
+  const merged = mergeEssayInput(block, numbered);
+  assert.equal(count(merged.stem, "甲公司并购乙公司属于"), 1);
+  assert.equal(count(merged.answer[0], "母公司:个别财务报表"), 1);
+  assert.deepEqual(parseEssayQuestion(merged).parts.map((part) => part.label), ["（1）", "（2）"]);
+  // No explanation anywhere: no bare "（1）\n\n（2）" either.
+  assert.equal(merged.explanation, "");
+});
+
+test("a cropped copy gives way to the complete one, and never the other way round", async () => {
+  const { findImportDuplicate, hasAppendableEssayParts, mergeEssayInput } = await importEssay();
+  const cropped = numberedCase();
+  const complete = numberedCase({ head: true, tail: true });
+
+  const upgrade = findImportDuplicate(complete, [inBank(cropped)]);
+  assert.equal(hasAppendableEssayParts(upgrade), true);
+  assert.equal(upgrade.merge.passage, true);
+  assert.equal(upgrade.merge.updated, 1);
+  assert.equal(upgrade.merge.added, 0);
+
+  const merged = mergeEssayInput(cropped, complete);
+  assert.match(merged.stem, /^补充例题 甲公司/);
+  assert.equal(count(merged.stem, "甲公司并购乙公司属于"), 1);
+  assert.equal(count(merged.answer[0], "=3 600(万元)"), 1);
+  assert.equal(count(merged.answer[0], "母公司:个别财务报表"), 1);
+
+  const downgrade = findImportDuplicate(cropped, [inBank(complete)]);
+  assert.equal(downgrade?.questionId, "essay-1");
+  assert.equal(hasAppendableEssayParts(downgrade), false);
+});
+
+test("re-imports that bring nothing new are duplicates", async () => {
+  const { findImportDuplicate, hasAppendableEssayParts } = await importEssay();
+  const bank = [inBank(numberedCase())];
+
+  // The AI worded the requirements differently this time.
+  const reworded = numberedCase({
+    prompts: ["写出购买日母公司个别报表及合并报表的会计分录。", "写出2×26年末合并报表中的调整抵销处理。"],
+  });
+  // OCR slipped on one line: neither copy is fuller, so the bank's stays.
+  const slipped = numberedCase({
+    answer2: CASE_ANSWER_2.map((line) => line.replace("借:营业成本 1 100", "借:营业成木 1 100")),
+  });
+
+  for (const incoming of [numberedCase(), reworded, slipped]) {
+    const match = findImportDuplicate(incoming, bank);
+    assert.equal(match?.questionId, "essay-1");
+    assert.equal(hasAppendableEssayParts(match), false);
+  }
+});
+
+test("only a sub-question with new content is added, once", async () => {
+  const { findImportDuplicate, describeEssayMerge, mergeEssayInput, parseEssayQuestion } =
+    await importEssay();
+  const existing = numberedCase();
+  const incoming = {
+    ...existing,
+    stem: `${existing.stem}\n\n（3）计算2×26年12月31日合并资产负债表中少数股东权益的金额。`,
+    answer: [`${existing.answer[0]}\n\n（3）少数股东权益=38 000×20%=7 600（万元），与抵销分录中确认的金额一致，在合并资产负债表中单独列示。`],
+  };
+
+  const match = findImportDuplicate(incoming, [inBank(existing)]);
+  assert.deepEqual(match.merge, { added: 1, updated: 0, passage: false, restructured: false });
+  assert.deepEqual(match.appendParts.map((part) => part.label), ["（3）"]);
+  assert.match(describeEssayMerge(match), /新增 1 个小问/);
+
+  const merged = mergeEssayInput(existing, incoming);
+  assert.deepEqual(parseEssayQuestion(merged).parts.map((part) => part.label), ["（1）", "（2）", "（3）"]);
+  assert.equal(count(merged.stem, "甲公司并购乙公司属于"), 1);
+  assert.equal(count(merged.answer[0], "第一步:调整子公司"), 1);
+});
+
+test("a whole-passage answer completes the bank copy and is never appended", async () => {
+  const { findImportDuplicate, hasAppendableEssayParts, mergeEssayInput } = await importEssay();
+  // Labels inside the line are not split out: the case text is the passage
+  // and the answer belongs to it as a whole.
+  const lawCase =
+    "【案情背景】2023年12月，张某到期无法向甲公司支付货款，甲公司遂行使其担保权，要求孙某承担连带保证责任。孙某辩称，甲公司应先就张某提供的小汽车优先受偿，不足部分由自己承担保证责任。";
+  const partial = {
+    type: "essay",
+    stem: `${lawCase}（1-3）孙某的抗辩是否符合法律规定？`,
+    answer: ["符合法律规定"],
+    explanation: "",
+    options: [],
+  };
+  const full = {
+    type: "essay",
+    stem: `${lawCase}（1-3）孙某的抗辩是否符合法律规定？（1-4）甲企业是否可以代张某行使其在乙合伙企业中的权利？`,
+    answer: [
+      "(1-3)符合法律规定。根据规定，债务人自己提供物的担保的，债权人应当先就该物的担保实现债权。(1-4)不可以。合伙人发生与合伙企业无关的债务，相关债权人不得代位行使合伙人在合伙企业中的权利。",
+    ],
+    explanation: "",
+    options: [],
+  };
+
+  // The same text wins over a copy that merely contains it.
+  const self = findImportDuplicate(partial, [inBank(full, "full"), inBank(partial, "partial")]);
+  assert.equal(self?.questionId, "partial");
+  assert.equal(hasAppendableEssayParts(self), false);
+
+  const contained = findImportDuplicate(partial, [inBank(full, "full")]);
+  assert.equal(contained?.questionId, "full");
+  assert.equal(hasAppendableEssayParts(contained), false);
+
+  const upgrade = findImportDuplicate(full, [inBank(partial, "partial")]);
+  assert.equal(hasAppendableEssayParts(upgrade), true);
+  assert.equal(upgrade.merge.added, 0);
+  const merged = mergeEssayInput(partial, full);
+  assert.equal(merged.stem, full.stem);
+  assert.deepEqual(merged.answer, full.answer);
+});

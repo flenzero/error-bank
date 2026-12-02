@@ -1,5 +1,12 @@
 import { findDuplicateQuestion, normalizeText, similarityScore } from "./text";
-import type { DuplicateMatch, EssayPart, NewQuestionInput, Question, QuestionType } from "./types";
+import type {
+  DuplicateMatch,
+  EssayMergeSummary,
+  EssayPart,
+  NewQuestionInput,
+  Question,
+  QuestionType,
+} from "./types";
 
 export type { EssayPart };
 
@@ -120,7 +127,10 @@ export function flattenEssay(passage: string, parts: EssayPart[]): {
 } {
   const stem = [passage, ...parts.map(formatPartPrompt)].filter(Boolean).join("\n\n");
   const answer = parts.map(formatPartAnswer).filter(Boolean);
-  const explanation = parts.map(formatPartExplanation).filter(Boolean).join("\n\n");
+  // With no explanation for any part, labels alone ("（1）\n\n（2）") are noise.
+  const explanation = parts.some((part) => part.explanation.trim())
+    ? parts.map(formatPartExplanation).filter(Boolean).join("\n\n")
+    : "";
   return {
     stem,
     answer: answer.length > 0 ? [answer.join("\n\n")] : [],
@@ -150,22 +160,270 @@ export function mergeEssayInput(
   existing: Pick<NewQuestionInput, "stem" | "answer" | "explanation" | "category">,
   incoming: Pick<NewQuestionInput, "stem" | "answer" | "explanation" | "category">,
 ): Pick<NewQuestionInput, "category" | "stem" | "answer" | "explanation"> {
-  const left = parseEssayQuestion(existing);
-  const right = parseEssayQuestion(incoming);
-  const parts = numberMergedParts([...left.parts, ...findNewEssayParts(left.parts, right.parts)]);
-  const flattened = flattenEssay(left.passage || right.passage, parts);
+  const plan = planEssayMerge(existing, incoming);
   return {
     category: mergeEssayCategories(existing.category, incoming.category),
-    ...flattened,
+    ...flattenEssay(plan.passage, plan.parts),
   };
 }
 
-export function findNewEssayParts(existing: EssayPart[], incoming: EssayPart[]): EssayPart[] {
-  return incoming.filter((part) => !existing.some((item) => essayPartsMatch(item, part)));
+type EssayText = Pick<NewQuestionInput, "stem" | "answer" | "explanation">;
+
+type EssayMergePlan = {
+  passage: string;
+  parts: EssayPart[];
+  /** The merged parts that are new or changed, for the import preview. */
+  changed: EssayPart[];
+  summary: EssayMergeSummary;
+};
+
+/**
+ * Merge an incoming essay into the same essay already in the bank without
+ * writing anything twice. Parts are matched by label and prompt, or by
+ * answer content when the AI worded a "根据答案整理" prompt differently; a
+ * matched part keeps whichever answer and explanation is more complete. An
+ * incoming part whose answer is already in the bank adds nothing. Only parts
+ * with new content are appended. The more complete background is kept once.
+ */
+function planEssayMerge(existing: EssayText, incoming: EssayText): EssayMergePlan {
+  const left = parseEssayQuestion(existing);
+  const right = parseEssayQuestion(incoming);
+  const summary: EssayMergeSummary = { added: 0, updated: 0, passage: false, restructured: false };
+
+  // An unnumbered question holds its background, requirement and whole
+  // answer in one block. When the incoming essay is the same question split
+  // into numbered sub-questions, it replaces the block instead of being
+  // appended after a second copy of the background.
+  const incomingIsBlock = isSingleBlock(right) && !right.continuation;
+  if (isSingleBlock(left) && !right.continuation && right.parts.some((part) => part.label)) {
+    if (blockCoveredBy(left.parts[0], right)) {
+      const parts = right.parts.map((part) => ({ ...part }));
+      return { passage: right.passage, parts, changed: parts, summary: { ...summary, restructured: true } };
+    }
+  }
+  // Both unnumbered: one block, kept in its more complete wording.
+  if (isSingleBlock(left) && incomingIsBlock) {
+    const part = { ...left.parts[0] };
+    let changed = improvePart(part, right.parts[0]);
+    if (isMoreComplete(right.parts[0].prompt, part.prompt)) {
+      part.prompt = right.parts[0].prompt;
+      changed = true;
+    }
+    return {
+      passage: "",
+      parts: [part],
+      changed: changed ? [part] : [],
+      summary: { ...summary, updated: changed ? 1 : 0 },
+    };
+  }
+
+  const parts = left.parts.map((part) => ({ ...part }));
+  const existingCount = parts.length;
+  const existingAnswers = left.parts.map((part) => part.answer).join("\n");
+  const changedIndexes = new Set<number>();
+
+  for (const part of right.parts) {
+    // An answer to the passage as a whole, not a sub-question: it can only
+    // complete the bank's own whole-passage answer.
+    if (!part.label && !part.prompt) {
+      const index = parts.slice(0, existingCount).findIndex((item) => !item.label && !item.prompt);
+      if (index >= 0 && improvePart(parts[index], part)) {
+        if (!changedIndexes.has(index)) summary.updated += 1;
+        changedIndexes.add(index);
+      }
+      continue;
+    }
+    const matchIndex = findMatchingPart(parts.slice(0, existingCount), part, right.continuation);
+    if (matchIndex >= 0) {
+      if (improvePart(parts[matchIndex], part)) {
+        if (!changedIndexes.has(matchIndex)) summary.updated += 1;
+        changedIndexes.add(matchIndex);
+      }
+      continue;
+    }
+    // An unnumbered copy of a numbered essay has no part of its own to add.
+    if (incomingIsBlock) continue;
+    // Already in the bank, perhaps spread over several sub-questions.
+    if (isComparable(part.answer) && coveredRatio(part.answer, existingAnswers) >= COVERED) continue;
+    changedIndexes.add(parts.length);
+    parts.push({ ...part });
+    summary.added += 1;
+  }
+
+  let passage = left.passage;
+  // An unnumbered block carries its own background.
+  if (right.passage && !isSingleBlock(left)) {
+    const takeIncoming = passage
+      ? isMoreComplete(right.passage, passage)
+      : coveredRatio(right.passage, existing.stem ?? "") < COVERED;
+    if (takeIncoming) {
+      passage = right.passage;
+      summary.passage = true;
+    }
+  }
+
+  const numbered = numberMergedParts(parts);
+  return {
+    passage,
+    parts: numbered,
+    changed: numbered.filter((_, index) => changedIndexes.has(index)),
+    summary,
+  };
 }
 
 export function hasAppendableEssayParts(duplicate: DuplicateMatch | null | undefined): boolean {
+  if (duplicate?.merge) return essayMergeChanges(duplicate.merge);
   return Boolean(duplicate?.appendParts && duplicate.appendParts.length > 0);
+}
+
+/** "与已有大题是同一题，将合并：补全背景资料、新增 1 个小问" for the import preview. */
+export function describeEssayMerge(duplicate: DuplicateMatch): string {
+  const merge = duplicate.merge;
+  if (!merge) return `题干与已有大题重复，将续写 ${duplicate.appendParts?.length ?? 0} 个新小题`;
+  const changes: string[] = [];
+  if (merge.restructured) changes.push(`按小问重新整理为 ${duplicate.appendParts?.length ?? 0} 个小问`);
+  if (merge.passage) changes.push("补全背景资料");
+  if (merge.updated > 0) changes.push(`用更完整的内容替换 ${merge.updated} 处`);
+  if (merge.added > 0) changes.push(`新增 ${merge.added} 个小问`);
+  return `与已有大题是同一题，将合并：${changes.join("、")}；已有的内容不会重复写入`;
+}
+
+function essayMergeChanges(summary: EssayMergeSummary): boolean {
+  return summary.restructured || summary.passage || summary.updated > 0 || summary.added > 0;
+}
+
+function essayMergeMatch(
+  parent: EssayDuplicateSource,
+  candidate: EssayText,
+  similarity: number,
+): DuplicateMatch {
+  const plan = planEssayMerge(parent, candidate);
+  return {
+    questionId: parent.id,
+    stem: parent.stem,
+    similarity,
+    explanation: parent.explanation ?? "",
+    appendParts: plan.changed,
+    merge: plan.summary,
+  };
+}
+
+/** How much of a merged part's text must already be elsewhere to count as there. */
+const COVERED = 0.9;
+/** Shorter answers ("不成立") turn up inside other answers by chance. */
+const MIN_COMPARABLE_LENGTH = 30;
+
+/** A background shorter than this is too generic to match by containment. */
+const MIN_BACKGROUND_LENGTH = 60;
+/** A cropped copy keeps most of the text; a short shared intro does not. */
+const MIN_BACKGROUND_LENGTH_RATIO = 0.6;
+
+/** The case text two copies of one essay share: its passage, or its single unnumbered block. */
+function essayBackground(parsed: ParsedEssay): string {
+  if (parsed.passage) return parsed.passage;
+  return isSingleBlock(parsed) && !parsed.continuation ? parsed.parts[0].prompt : "";
+}
+
+/**
+ * Overall similarity, or, when one copy lost lines to cropping, how much of
+ * the shorter copy the longer one contains.
+ */
+function backgroundSimilarity(left: string, right: string): number {
+  const leftKey = normalizeText(left);
+  const rightKey = normalizeText(right);
+  if (leftKey === rightKey) return 1;
+  const similarity = similarityScore(left, right);
+  const [shorter, longer] = leftKey.length <= rightKey.length ? [left, right] : [right, left];
+  const shorterLength = Math.min(leftKey.length, rightKey.length);
+  const longerLength = Math.max(leftKey.length, rightKey.length);
+  if (shorterLength < MIN_BACKGROUND_LENGTH || shorterLength < longerLength * MIN_BACKGROUND_LENGTH_RATIO) {
+    return similarity;
+  }
+  return Math.max(similarity, coveredRatio(shorter, longer));
+}
+
+function isSingleBlock(parsed: ParsedEssay): boolean {
+  return !parsed.passage && parsed.parts.length === 1 && !parsed.parts[0].label;
+}
+
+function blockCoveredBy(block: EssayPart, essay: ParsedEssay): boolean {
+  const stem = [essay.passage, ...essay.parts.map((part) => part.prompt)].join("\n");
+  const answers = essay.parts.map((part) => part.answer).join("\n");
+  const explanations = essay.parts.map((part) => part.explanation).join("\n");
+  return (
+    coveredRatio(block.prompt, stem) >= COVERED &&
+    coveredRatio(block.answer, answers) >= COVERED &&
+    coveredRatio(block.explanation, explanations) >= COVERED
+  );
+}
+
+function findMatchingPart(existing: EssayPart[], part: EssayPart, continuation: boolean): number {
+  const byPrompt = existing.findIndex((item) => essayPartsMatch(item, part));
+  if (byPrompt >= 0) return byPrompt;
+  if (!isComparable(part.answer)) return -1;
+
+  // The same label with the same answer, one copy fuller than the other.
+  // A continuation restarts its numbering, so its labels say nothing.
+  if (!continuation && part.label) {
+    const byLabel = existing.findIndex(
+      (item) =>
+        labelKey(item.label) === labelKey(part.label) &&
+        isComparable(item.answer) &&
+        (coveredRatio(part.answer, item.answer) >= COVERED ||
+          coveredRatio(item.answer, part.answer) >= COVERED),
+    );
+    if (byLabel >= 0) return byLabel;
+  }
+
+  // A reworded prompt whose answer is already there.
+  return existing.findIndex((item) => coveredRatio(part.answer, item.answer) >= COVERED);
+}
+
+function improvePart(target: EssayPart, incoming: EssayPart): boolean {
+  let changed = false;
+  if (isMoreComplete(incoming.answer, target.answer)) {
+    target.answer = incoming.answer;
+    changed = true;
+  }
+  if (isMoreComplete(incoming.explanation, target.explanation)) {
+    target.explanation = incoming.explanation;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * `next` holds what `current` says and more: a copy that lost lines to OCR
+ * cropping gives way to the full one. Two copies differing only by OCR slips
+ * cover each other equally, and the one in the bank stays.
+ */
+function isMoreComplete(next: string, current: string): boolean {
+  if (!normalizeText(next)) return false;
+  if (!normalizeText(current)) return true;
+  const currentInNext = coveredRatio(current, next);
+  return currentInNext >= COVERED && currentInNext > coveredRatio(next, current);
+}
+
+function isComparable(text: string): boolean {
+  return normalizeText(text).length >= MIN_COMPARABLE_LENGTH;
+}
+
+/**
+ * The share of `text`, by length, whose lines and sentences already appear
+ * in `within`. Comparing piece by piece ignores spacing and punctuation, and
+ * lets an OCR slip cost only the sentence it is in.
+ */
+function coveredRatio(text: string, within: string): number {
+  const haystack = normalizeText(within);
+  let total = 0;
+  let found = 0;
+  for (const line of text.split(/[\n。；;！？!?]/u)) {
+    const key = normalizeText(line);
+    if (!key) continue;
+    total += key.length;
+    if (haystack.includes(key)) found += key.length;
+  }
+  return total === 0 ? 1 : found / total;
 }
 
 export function annotateImportDuplicates(
@@ -226,11 +484,8 @@ export function findImportDuplicate(
   if (!duplicate || candidate.type !== "essay") return duplicate;
 
   const parent = existing.find((question) => question.id === duplicate.questionId);
-  if (!parent) return duplicate;
-  return {
-    ...duplicate,
-    appendParts: findNewEssayParts(parseEssayQuestion(parent).parts, parseEssayQuestion(candidate).parts),
-  };
+  if (!parent || (parent.type && parent.type !== "essay")) return duplicate;
+  return essayMergeMatch(parent, candidate, duplicate.similarity);
 }
 
 function findEssayDuplicate(
@@ -243,18 +498,22 @@ function findEssayDuplicate(
   let parent: EssayDuplicateSource | null = null;
   let similarity = 0;
 
-  const passageKey = normalizeText(incoming.passage);
-  if (passageKey) {
+  const background = essayBackground(incoming);
+  const backgroundKey = normalizeText(background);
+  if (backgroundKey) {
+    let parentExact = false;
     for (const question of existing) {
       if (question.type && question.type !== "essay") continue;
-      const other = parseEssayQuestion(question);
-      const otherKey = normalizeText(other.passage);
-      if (!otherKey) continue;
-      const score =
-        otherKey === passageKey ? 1 : similarityScore(incoming.passage, other.passage);
-      if (score >= threshold && (!parent || score > similarity)) {
+      const otherBackground = essayBackground(parseEssayQuestion(question));
+      if (!normalizeText(otherBackground)) continue;
+      const score = backgroundSimilarity(background, otherBackground);
+      if (score < threshold) continue;
+      // The same text beats a copy that merely contains it.
+      const exact = normalizeText(otherBackground) === backgroundKey;
+      if (!parent || (exact && !parentExact) || (exact === parentExact && score > similarity)) {
         parent = question;
         similarity = score;
+        parentExact = exact;
       }
     }
   }
@@ -266,21 +525,7 @@ function findEssayDuplicate(
   }
 
   if (!parent) return null;
-
-  const parentParsed = parseEssayQuestion({
-    stem: parent.stem,
-    answer: parent.answer,
-    explanation: parent.explanation,
-  });
-  const appendParts = findNewEssayParts(parentParsed.parts, incoming.parts);
-
-  return {
-    questionId: parent.id,
-    stem: parent.stem,
-    similarity,
-    explanation: parent.explanation ?? "",
-    appendParts,
-  };
+  return essayMergeMatch(parent, candidate, similarity);
 }
 
 function essayPartsMatch(left: EssayPart, right: EssayPart): boolean {

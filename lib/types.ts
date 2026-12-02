@@ -52,12 +52,26 @@ export type EssayPart = {
   explanation: string;
 };
 
+/** What merging an incoming essay into the same essay in the bank changes. */
+export type EssayMergeSummary = {
+  /** Sub-questions the bank did not have yet. */
+  added: number;
+  /** Sub-questions whose answer or explanation becomes more complete. */
+  updated: number;
+  /** The background is replaced by a more complete one. */
+  passage: boolean;
+  /** An unnumbered question is rewritten as numbered sub-questions. */
+  restructured: boolean;
+};
+
 export type DuplicateMatch = {
   questionId: string;
   stem: string;
   similarity: number;
   explanation: string;
+  /** Essay sub-questions the merge adds or changes. */
   appendParts?: EssayPart[];
+  merge?: EssayMergeSummary;
 };
 
 export type BankComparePair = {
