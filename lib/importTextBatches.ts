@@ -152,6 +152,11 @@ function formatUnitLabel(
 function splitIntoQuestionBlocks(text: string): string[] {
   const blocks: string[][] = [];
   const contextLines: string[] = [];
+  // Everything before the first numbered line. An unnumbered stem
+  // ("补充例题 甲公司…取得乙公司 80% 的股权") sits here, with its first
+  // numbered line being a sub-item such as "(1) 乙公司股东权益…"; it used to be
+  // dropped, so the AI saw answers without a question.
+  const preamble: string[] = [];
   let current: string[] = [];
   let hasQuestionStart = false;
 
@@ -166,6 +171,7 @@ function splitIntoQuestionBlocks(text: string): string[] {
     if (isUsefulContextLine(trimmed) && !hasQuestionStart) {
       contextLines.push(trimmed);
       if (contextLines.length > 3) contextLines.shift();
+      preamble.push(trimmed);
       continue;
     }
 
@@ -173,16 +179,17 @@ function splitIntoQuestionBlocks(text: string): string[] {
       if (current.length > 0 && hasQuestionStart) {
         blocks.push(current);
       }
-      current = [...contextLines, line];
+      // The first question keeps the whole preamble (section headers included);
+      // later ones repeat only the section headers.
+      current = hasQuestionStart ? [...contextLines, line] : [...preamble, line];
       hasQuestionStart = true;
       continue;
     }
 
     if (hasQuestionStart) {
       current.push(line);
-    } else if (isUsefulContextLine(trimmed)) {
-      contextLines.push(trimmed);
-      if (contextLines.length > 3) contextLines.shift();
+    } else {
+      preamble.push(line);
     }
   }
 
