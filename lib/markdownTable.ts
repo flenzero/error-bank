@@ -84,6 +84,36 @@ function tableFromLines(lines: string[]): TableBlock | null {
   return { kind: "table", header: padded[0], rows: padded.slice(1) };
 }
 
+/**
+ * Split a run of pipe lines where a new table starts: a row followed by its
+ * own separator, or a row repeating the header. Vision OCR and the AI write
+ * same-header tables back to back without a blank line, which would otherwise
+ * read as one table with the repeated headers as body rows.
+ */
+function splitTableRuns(lines: string[]): string[][] {
+  const runs: string[][] = [];
+  let current: string[] = [];
+  let headerKey = "";
+  const rowKey = (line: string) => splitTableRow(line).join("\u0000");
+
+  lines.forEach((line, index) => {
+    const startsNewTable =
+      current.length >= 2 &&
+      !isTableSeparatorLine(line) &&
+      (isTableSeparatorLine(lines[index + 1] ?? "") ||
+        (headerKey.replace(/\u0000/g, "").trim() !== "" && rowKey(line) === headerKey));
+    if (startsNewTable) {
+      runs.push(current);
+      current = [];
+    }
+    if (current.length === 0) headerKey = isTableSeparatorLine(line) ? "" : rowKey(line);
+    current.push(line);
+  });
+
+  if (current.length > 0) runs.push(current);
+  return runs;
+}
+
 /** Split text into plain-text blocks and Markdown table blocks, in order. */
 export function parseRichText(text: string): RichBlock[] {
   const blocks: RichBlock[] = [];
@@ -106,13 +136,14 @@ export function parseRichText(text: string): RichBlock[] {
 
     const start = index;
     while (index < lines.length && isPipeLine(lines[index])) index += 1;
-    const run = lines.slice(start, index);
-    const table = tableFromLines(run);
-    if (table) {
-      flushText();
-      blocks.push(table);
-    } else {
-      textLines.push(...run);
+    for (const run of splitTableRuns(lines.slice(start, index))) {
+      const table = tableFromLines(run);
+      if (table) {
+        flushText();
+        blocks.push(table);
+      } else {
+        textLines.push(...run);
+      }
     }
   }
 

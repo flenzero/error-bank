@@ -98,6 +98,13 @@ const ESSAY_PARTS_RULE = [
   "题干里已知条件、资料原有的（1）（2）编号不要放在行首，改写成①②…，行首的（1）（2）只留给小问。原题只有一问时不要硬拆。",
 ].join("\n");
 
+/** The app shows answers as stored, so line breaks and notes must survive. */
+const ANSWER_TEXT_RULE = [
+  "参考答案和解析照原文抄写，不要改写、概括或删减：",
+  "保留原有换行：每笔分录的借方、贷方科目，每个计算步骤各占一行；不要把多行合成一段，也不要用分号、句号把几行连起来。",
+  "金额、算式后面的括号说明（如“（给定）”“（倒挤）”“（购买日）”）照原文保留。不要补写原文没有的计算结果、结论，也不要加“相关分录如下”之类的引导语；原文在哪里结束就在哪里结束。",
+].join("\n");
+
 const TABLE_IMPORT_RULE = [
   "表格规则：题干、选项、参考答案或解析里如果有表格，必须用 Markdown 表格完整保留在对应字段中（通常放在 stem 的题目描述之后）：",
   "第一行表头，第二行 | --- | --- |，每行一条、行与行之间用换行符分隔，单元格内容一字不改，单元格内换行写成 <br>。",
@@ -147,6 +154,7 @@ export async function recognizeQuestionsFromImages(
               text: aiConfig.prompts.imageImport,
             },
             { type: "input_text", text: ESSAY_PARTS_RULE },
+            { type: "input_text", text: ANSWER_TEXT_RULE },
             { type: "input_text", text: TABLE_IMPORT_RULE },
             ...(guidanceText
               ? [{ type: "input_text", text: guidanceText }]
@@ -256,6 +264,7 @@ export async function recognizeQuestionsFromText(
               "只跳过缺少题干、缺少选择题选项、缺少客观题答案等无法入库的题目；不要跳过已经具备题干、选项和答案的完整题。",
               "不要猜缺失答案。不要合并相邻题目。不要把同一道题重复输出。",
               ESSAY_PARTS_RULE,
+              ANSWER_TEXT_RULE,
               TABLE_IMPORT_RULE,
             ].join("\n"),
           },
