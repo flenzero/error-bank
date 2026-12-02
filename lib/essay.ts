@@ -18,8 +18,15 @@ export type EssayDuplicateSource = Pick<Question, "id" | "stem"> & {
   category?: string;
 };
 
+/**
+ * A stem that continues the previous essay: "续上题", "接上例", "承上题"…,
+ * optionally after a "补充例题" tag. The marker and the punctuation after it
+ * are dropped so a following "（2）" still starts the line.
+ */
 const CONTINUATION_RE =
-  /^(?:[（(【]\s*)?(?:续上题(?:案情)?|根据上述(?:案情|资料|材料|内容)?|接上题|同上(?:案情)?)(?:\s*[）)】])?\s*/u;
+  /^(?:[【\[]?\s*补充例题\s*[】\]]?\s*[:：]?\s*)?(?:[（(【]\s*)?(?:续上题(?:案情)?|续上例|根据上述(?:案情|资料|材料|内容)?|接上题|接上例|承上题|承上例|同上(?:案情)?)(?:\s*[）)】])?[\s,，、:：]*/u;
+
+const SIMPLE_LABEL_KEY_RE = /^\(\d+\)$/u;
 
 const SUB_QUESTION_RE =
   /(?:^|\n)\s*(?<label>(?:[（(]\s*[\d０-９]+\s*(?:[-－—]\s*[\d０-９]+)?\s*[）)]|[\d０-９]+\s*[-－—]\s*[\d０-９]+\s*[.．、)]))[ \t]*/gu;
@@ -145,7 +152,7 @@ export function mergeEssayInput(
 ): Pick<NewQuestionInput, "category" | "stem" | "answer" | "explanation"> {
   const left = parseEssayQuestion(existing);
   const right = parseEssayQuestion(incoming);
-  const parts = [...left.parts, ...findNewEssayParts(left.parts, right.parts)];
+  const parts = numberMergedParts([...left.parts, ...findNewEssayParts(left.parts, right.parts)]);
   const flattened = flattenEssay(left.passage || right.passage, parts);
   return {
     category: mergeEssayCategories(existing.category, incoming.category),
@@ -314,9 +321,45 @@ function extractLeadingLabel(stem: string): { label: string; rest: string } | nu
   };
 }
 
+/**
+ * Give merged parts labels the stem and answer can be paired by: a part with
+ * a prompt but no label, or with a label an earlier part already uses, gets a
+ * number. When every label is a plain "（n）", all parts are renumbered in
+ * order; otherwise only those parts get the next unused number.
+ */
+function numberMergedParts(parts: EssayPart[]): EssayPart[] {
+  if (parts.length < 2) return parts;
+  const keys = parts.map((part) => labelKey(part.label));
+  const needsNumber = parts.map(
+    (part, index) => Boolean(part.prompt) && (!keys[index] || keys.indexOf(keys[index]) !== index),
+  );
+  if (!needsNumber.some(Boolean)) return parts;
+
+  if (keys.every((key) => !key || SIMPLE_LABEL_KEY_RE.test(key))) {
+    let next = 0;
+    return parts.map((part) =>
+      part.label || part.prompt ? { ...part, label: `（${(next += 1)}）` } : part,
+    );
+  }
+
+  const used = new Set(keys.filter(Boolean));
+  let next = 1;
+  return parts.map((part, index) => {
+    if (!needsNumber[index]) return part;
+    while (used.has(`(${next})`)) next += 1;
+    used.add(`(${next})`);
+    return { ...part, label: `（${next}）` };
+  });
+}
+
+function labelKey(label: string): string {
+  return label.normalize("NFKC").replace(/\s+/g, "");
+}
+
 function splitByPartLabels(text: string, parts: Array<{ label: string }>): string[] {
   if (parts.length === 0) return [];
-  if (parts.length === 1 || !text) return [text, ...Array.from({ length: parts.length - 1 }, () => "")];
+  if (!text) return parts.map(() => "");
+  if (parts.length === 1) return [withoutLeadingLabel(text, parts[0].label)];
 
   const labeled = parts.map((part) => part.label).filter(Boolean);
   if (labeled.length === 0) return [text, ...Array.from({ length: parts.length - 1 }, () => "")];
@@ -370,14 +413,29 @@ function joinAnswer(answer?: string[]): string {
   return (answer ?? []).map((item) => item.trim()).filter(Boolean).join("\n\n");
 }
 
+/** A lone sub-question's answer drops its own leading label ("（1）…"). */
+function withoutLeadingLabel(text: string, label: string): string {
+  const pattern = label ? partLabelPattern(label) : "";
+  if (!pattern) return text;
+  const match = new RegExp(`^\\s*(?:${pattern})[ \\t]*`, "u").exec(text);
+  return match ? text.slice(match[0].length).trim() : text;
+}
+
 function formatPartPrompt(part: EssayPart): string {
-  return [part.label, part.prompt].filter(Boolean).join(" ").trim();
+  return withLabel(part.label, part.prompt);
 }
 
 function formatPartAnswer(part: EssayPart): string {
-  return [part.label, part.answer].filter(Boolean).join(" ").trim();
+  return withLabel(part.label, part.answer);
 }
 
 function formatPartExplanation(part: EssayPart): string {
-  return [part.label, part.explanation].filter(Boolean).join(" ").trim();
+  return withLabel(part.label, part.explanation);
+}
+
+/** A table starts its own line after the label, or it loses its header row. */
+function withLabel(label: string, text: string): string {
+  const body = text.trim();
+  if (!label || !body) return label || body;
+  return /^[|｜]/.test(body) ? `${label}\n${body}` : `${label} ${body}`;
 }
