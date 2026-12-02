@@ -1,6 +1,7 @@
 import type { ImportTextPage } from "@/lib/importTextBatches";
 import { formatBytes } from "@/lib/imageImportLimits";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
+import { dropPhoneChromeLines } from "@/lib/ocrPhoneChrome";
 import { ocrLinesToText } from "@/lib/ocrTableLayout";
 import { detectOptionStrips, mergeOptionStripTexts } from "@/lib/optionStripDetect";
 import type { PaddleOptions, PaddleOcrService } from "ppu-paddle-ocr/web";
@@ -90,7 +91,7 @@ async function createPaddleOcrService(
 
 /**
  * Browser OCR with PP-OCRv6 small.
- * Reuses quiz-screenshot prep that still helps Paddle: phone chrome crop,
+ * Reuses quiz-screenshot prep that still helps Paddle: phone chrome removal,
  * mild upscale for small shots, grayscale/contrast, and option-strip merge.
  */
 export async function runBrowserOcr(
@@ -110,8 +111,12 @@ export async function runBrowserOcr(
       RECOGNIZE_WITHOUT_LIBRARY_CACHE,
     );
     // Rebuild from per-box results so aligned columns come back as a table.
+    // The whole page was recognized, so drop the status/navigation bars here.
+    const lines = fullResult.lines ?? [];
+    const keptLines = dropPhoneChromeLines(lines, prepared.fullCanvas.height);
     let bestText =
-      (fullResult.lines?.length ? ocrLinesToText(fullResult.lines) : "") || fullResult.text || "";
+      (keptLines.length ? ocrLinesToText(keptLines) : "") ||
+      (keptLines.length === lines.length ? fullResult.text || "" : "");
 
     if (prepared.optionStripCanvases.length >= 2) {
       const stripTexts: string[] = [];
@@ -146,7 +151,9 @@ async function prepareQuizScreenshotForOcr(file: File): Promise<{
       throw new Error(`图片 ${file.name} 尺寸无效。`);
     }
 
-    // Crop phone chrome (status bar / home indicator) before recognition.
+    // Option strips are looked for without the phone chrome bands, as before.
+    // The page itself is recognized uncropped (below): lecture-note
+    // screenshots have text right at the edges, and cropping cut it off.
     const cropTop = Math.round(sourceHeight * 0.07);
     const cropBottom = Math.round(sourceHeight * 0.05);
     const cropLeft = Math.round(sourceWidth * 0.02);
@@ -214,9 +221,20 @@ async function prepareQuizScreenshotForOcr(file: File): Promise<{
       optionStripCanvases.push(stripCanvas);
     }
 
-    enhanceOcrImageData(colorData.data);
-    colorContext.putImageData(colorData, 0, 0);
-    return { fullCanvas: colorCanvas, optionStripCanvases };
+    const fullCanvas = document.createElement("canvas");
+    fullCanvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    fullCanvas.height = Math.max(1, Math.round(sourceHeight * scale));
+    const fullContext = fullCanvas.getContext("2d", { willReadFrequently: true });
+    if (!fullContext) throw new Error("浏览器无法预处理 OCR 图片。");
+    fullContext.fillStyle = "#ffffff";
+    fullContext.fillRect(0, 0, fullCanvas.width, fullCanvas.height);
+    fullContext.imageSmoothingEnabled = true;
+    fullContext.imageSmoothingQuality = "high";
+    fullContext.drawImage(image, 0, 0, fullCanvas.width, fullCanvas.height);
+    const fullData = fullContext.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
+    enhanceOcrImageData(fullData.data);
+    fullContext.putImageData(fullData, 0, 0);
+    return { fullCanvas, optionStripCanvases };
   } finally {
     URL.revokeObjectURL(image.src);
   }
