@@ -1,5 +1,6 @@
 import { cleanupImportText } from "./importTextBatches";
 import { convertTabSeparatedTables, protectTables, restoreTables } from "./markdownTable";
+import { normalizeKeepingCircledNumbers } from "./text";
 
 const CHECK_MARK_PREFIX_RE = /^[√✓✔☑ⅤⅴvVyYＶ]\s*[)）．．、:：|｜]?\s*/u;
 const CROSS_MARK_PREFIX_RE = /^[×✕✗✘ｘxXＸ]\s*[)）．．、:：|｜]?\s*/u;
@@ -35,18 +36,6 @@ export function normalizeOcrImportText(text: string): string {
   normalized = dropOcrNoiseLines(normalized);
   normalized = reconstructOptionsFromExplanation(normalized);
   return cleanupImportText(restoreTables(normalized, protectedText.tables));
-}
-
-/**
- * NFKC (full-width punctuation and digits to half-width), except circled
- * numbers: NFKC turns "①" into "1", so "A. ①②" would read "A. 12" and
- * "①将子公司…" would lose its marker.
- */
-function normalizeKeepingCircledNumbers(text: string): string {
-  return text
-    .split(/([\u2460-\u2473\u3251-\u325f\u32b1-\u32bf])/u)
-    .map((part, index) => (index % 2 === 1 ? part : part.normalize("NFKC")))
-    .join("");
 }
 
 const APP_CHROME_WORD_RE = /内标记|标记|设置|收藏|纠错|分享/gu;

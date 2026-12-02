@@ -12,10 +12,12 @@ async function importOcrNormalize() {
   try {
     await transpileLibModule("importTextBatches", tempDir);
     await transpileLibModule("markdownTable", tempDir);
+    await transpileLibModule("text", tempDir);
     await transpileLibModule("ocrImportNormalize", tempDir, (source) =>
       source
         .replace('from "./importTextBatches"', 'from "./importTextBatches.cjs"')
-        .replace('from "./markdownTable"', 'from "./markdownTable.cjs"'),
+        .replace('from "./markdownTable"', 'from "./markdownTable.cjs"')
+        .replace('from "./text"', 'from "./text.cjs"'),
     );
 
     return await import(pathToFileURL(join(tempDir, "ocrImportNormalize.cjs")).href);

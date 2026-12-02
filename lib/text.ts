@@ -1,5 +1,17 @@
 import type { DuplicateMatch, NewQuestionInput, Question } from "./types";
 
+/**
+ * NFKC (full-width punctuation and digits to half-width), except circled
+ * numbers: NFKC turns "①" into "1", so "A. ①②" would read "A. 12" and
+ * "①将子公司…" would lose its marker.
+ */
+export function normalizeKeepingCircledNumbers(text: string): string {
+  return text
+    .split(/([\u2460-\u2473\u3251-\u325f\u32b1-\u32bf])/u)
+    .map((part, index) => (index % 2 === 1 ? part : part.normalize("NFKC")))
+    .join("");
+}
+
 export function normalizeText(value: string): string {
   return value
     .normalize("NFKC")

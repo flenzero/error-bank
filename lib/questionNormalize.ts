@@ -4,6 +4,7 @@ import {
   type OptionItem,
   type QuestionType,
 } from "./types";
+import { normalizeKeepingCircledNumbers } from "./text";
 
 export type NormalizedQuestionInput = {
   type: QuestionType;
@@ -196,7 +197,8 @@ function trimInlineOptionTail(value: string): string {
 
 function normalizeAnswers(type: QuestionType, answers: string[]): string[] {
   if (type === "essay") {
-    return answers.map((item) => item.normalize("NFKC").trim()).filter(Boolean);
+    // Essay answers are shown as written: keep ①② step markers.
+    return answers.map((item) => normalizeKeepingCircledNumbers(item).trim()).filter(Boolean);
   }
 
   if (type === "judge") {

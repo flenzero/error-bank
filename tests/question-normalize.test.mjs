@@ -11,8 +11,11 @@ async function importQuestionNormalize() {
 
   try {
     await transpileLibModule("types", tempDir);
+    await transpileLibModule("text", tempDir);
     await transpileLibModule("questionNormalize", tempDir, (source) =>
-      source.replace('from "./types"', 'from "./types.cjs"'),
+      source
+        .replace('from "./types"', 'from "./types.cjs"')
+        .replace('from "./text"', 'from "./text.cjs"'),
     );
 
     return await import(pathToFileURL(join(tempDir, "questionNormalize.cjs")).href);
@@ -207,5 +210,20 @@ test("table cells that start with option letters stay in the stem", async () => 
   assert.deepEqual(question.options, [
     { id: "A", text: "甲方案" },
     { id: "B", text: "乙方案" },
+  ]);
+});
+
+test("essay answers keep circled step numbers while widths are normalized", async () => {
+  const { normalizeQuestionInput } = await importQuestionNormalize();
+
+  const question = normalizeQuestionInput({
+    type: "essay",
+    stem: "（1）编制购买日的抵销分录。",
+    answer: ["①将子公司的评估增值调整为公允价值\n借：存货 1 100\n②抵权益：\n未分配利润 2 800（合计 33 000）"],
+    source: "ai",
+  });
+
+  assert.deepEqual(question.answer, [
+    "①将子公司的评估增值调整为公允价值\n借:存货 1 100\n②抵权益:\n未分配利润 2 800(合计 33 000)",
   ]);
 });
