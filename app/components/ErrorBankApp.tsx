@@ -326,6 +326,26 @@ export function ErrorBankApp() {
     setExamQuestions(replaceQuestion);
   }
 
+  // A tab opened before a deploy still asks for the old version's lazily loaded
+  // files (such as the OCR runtime), which the deploy removed. Reload once to
+  // pick up the new version instead of failing with "Failed to fetch
+  // dynamically imported module".
+  useEffect(() => {
+    const noticeTimer = window.setTimeout(() => {
+      if (consumeStaleAssetReloadNotice()) {
+        setNotice("网站刚更新，已自动刷新到新版本，请重新选择图片或文件后再试。");
+      }
+    }, 0);
+    const onPreloadError = () => {
+      if (reloadForStaleAssets()) setNotice("网站刚更新，正在刷新到新版本…");
+    };
+    window.addEventListener("vite:preloadError", onPreloadError);
+    return () => {
+      window.clearTimeout(noticeTimer);
+      window.removeEventListener("vite:preloadError", onPreloadError);
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void api<{ banks: Bank[] }>("/api/banks")
@@ -3545,7 +3565,46 @@ function parseJsonResponse(text: string): unknown {
 }
 
 function toMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "请求失败。";
+  if (!(error instanceof Error)) return "请求失败。";
+  if (isStaleAssetError(error.message)) {
+    return "网站刚更新过，这个页面还是旧版本，请刷新页面后再试。";
+  }
+  return error.message;
+}
+
+const STALE_ASSET_RELOAD_KEY = "error-bank:stale-asset-reload";
+const STALE_ASSET_NOTICE_KEY = "error-bank:stale-asset-notice";
+const STALE_ASSET_RELOAD_GUARD_MS = 60_000;
+
+function isStaleAssetError(message: string): boolean {
+  return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i.test(
+    message,
+  );
+}
+
+/** Reload once per minute at most, so a file that is really missing cannot loop. */
+function reloadForStaleAssets(): boolean {
+  try {
+    const last = Number(window.sessionStorage.getItem(STALE_ASSET_RELOAD_KEY));
+    if (Number.isFinite(last) && Date.now() - last < STALE_ASSET_RELOAD_GUARD_MS) return false;
+    window.sessionStorage.setItem(STALE_ASSET_RELOAD_KEY, String(Date.now()));
+    window.sessionStorage.setItem(STALE_ASSET_NOTICE_KEY, "1");
+  } catch {
+    return false; // No sessionStorage: cannot guard against a loop, so do not reload.
+  }
+  window.location.reload();
+  return true;
+}
+
+/** True once, on the first load after reloadForStaleAssets reloaded the page. */
+function consumeStaleAssetReloadNotice(): boolean {
+  try {
+    const pending = window.sessionStorage.getItem(STALE_ASSET_NOTICE_KEY) === "1";
+    window.sessionStorage.removeItem(STALE_ASSET_NOTICE_KEY);
+    return pending;
+  } catch {
+    return false;
+  }
 }
 
 function shortenNotice(message: string): string {
