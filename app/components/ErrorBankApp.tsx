@@ -45,6 +45,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { AUTH_REQUIRED_EVENT } from "./PasscodeGate";
 import {
+  batchFilesByLimits,
   formatBytes,
   IMPORT_IMAGE_BATCH_COUNT,
   IMPORT_IMAGE_COMPRESSION_CONCURRENCY,
@@ -53,6 +54,7 @@ import {
   MAX_IMPORT_IMAGE_BATCH_BYTES,
   MAX_IMPORT_IMAGE_BYTES,
   MAX_IMPORT_IMAGE_SELECTION,
+  MAX_VISION_OCR_BATCH_BYTES,
   QUESTION_COMMIT_BATCH_SIZE,
   VISION_OCR_BATCH_COUNT,
 } from "@/lib/imageImportLimits";
@@ -69,6 +71,11 @@ import {
   type ImportTextPage,
 } from "@/lib/importTextBatches";
 import { runBrowserOcr } from "@/lib/browserPaddleOcr";
+import type {
+  VisionOcrDiagnostic,
+  VisionOcrFailure,
+  VisionOcrPage,
+} from "@/lib/visionOcr";
 import { RichText } from "./RichText";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
 import {
@@ -136,6 +143,13 @@ type ImportCapability = {
   visionEngine?: "gemini" | "openai" | "workers-ai" | "none";
   imageMessage: string;
   textMessage: string;
+};
+
+/** Reply of /import-vision-ocr; page and failure indexes are positions in the batch. */
+type VisionOcrResponse = {
+  pages?: VisionOcrPage[];
+  failures?: VisionOcrFailure[];
+  diagnostics?: VisionOcrDiagnostic[];
 };
 
 type ExamResult = {
@@ -673,13 +687,8 @@ export function ErrorBankApp() {
       }
 
       if (capability?.supportsVisionOcr && capability?.supportsTextImport) {
-        try {
-          await recognizeImagesWithVisionOcr(activeBankId, batches, capability);
-        } catch (error) {
-          const reason = shortenNotice(toMessage(error));
-          setNotice(`视觉识别失败，改用本地 Paddle OCR${reason ? `（${reason}）` : ""}`);
-          await recognizeImagesWithBrowserOcr(activeBankId);
-        }
+        // Falls back to local Paddle OCR for the images vision could not read.
+        await recognizeImagesWithVisionOcr(activeBankId, capability);
         return;
       }
 
@@ -727,11 +736,7 @@ export function ErrorBankApp() {
     finishImportPreview(recognizedItems, failedBatches);
   }
 
-  async function recognizeImagesWithVisionOcr(
-    bankId: string,
-    batches: File[][],
-    capability: ImportCapability,
-  ) {
+  async function recognizeImagesWithVisionOcr(bankId: string, capability: ImportCapability) {
     const engineLabel =
       capability.visionEngine === "gemini"
         ? "Gemini 视觉"
@@ -740,34 +745,95 @@ export function ErrorBankApp() {
           : capability.visionEngine === "workers-ai"
             ? "Cloudflare 视觉"
             : "视觉模型";
-    const pages: ImportTextPage[] = [];
-    const visionBatches = chunkFiles(importFiles, VISION_OCR_BATCH_COUNT);
-    void batches;
+    const files = importFiles;
+    // Uncompressed originals, same order, for local OCR of the images vision missed.
+    const sourceFiles =
+      importSourceFiles.length === files.length ? importSourceFiles : files;
+    const pagesByIndex: (ImportTextPage | null)[] = files.map(() => null);
+    const failedIndexes: number[] = [];
+    const failureReasons: string[] = [];
+    const models = new Set<string>();
+    const startedAt = Date.now();
 
-    for (const [index, batch] of visionBatches.entries()) {
-      setNotice(`正在用${engineLabel}识别第 ${index + 1} / ${visionBatches.length} 批图片。`);
-      const formData = new FormData();
-      batch.forEach((file) => formData.append("images", file));
-      const data = await api<{ pages: ImportTextPage[] }>(
-        `/api/banks/${bankId}/import-vision-ocr`,
-        {
+    // Batch by count and bytes so a request never exceeds the server's limits.
+    const visionBatches = batchFilesByLimits(
+      files.map((file, index) => ({ file, index, size: file.size })),
+      VISION_OCR_BATCH_COUNT,
+      MAX_VISION_OCR_BATCH_BYTES,
+    );
+
+    for (const [batchIndex, batch] of visionBatches.entries()) {
+      setNotice(
+        `正在用${engineLabel}识别第 ${batchIndex + 1} / ${visionBatches.length} 批图片（${batch.length} 张同时识别）。`,
+      );
+      try {
+        const formData = new FormData();
+        batch.forEach(({ file }) => formData.append("images", file));
+        const data = await api<VisionOcrResponse>(`/api/banks/${bankId}/import-vision-ocr`, {
           method: "POST",
           body: formData,
-        },
+        });
+        const answered = new Set<number>();
+        for (const page of data.pages ?? []) {
+          const item = batch[page.index];
+          if (!item) continue;
+          pagesByIndex[item.index] = { fileName: page.fileName, text: page.text };
+          answered.add(page.index);
+        }
+        for (const diagnostic of data.diagnostics ?? []) {
+          if (diagnostic.ok && diagnostic.model) models.add(diagnostic.model);
+        }
+        for (const failure of data.failures ?? []) {
+          failureReasons.push(failure.message);
+        }
+        batch.forEach((item, position) => {
+          if (!answered.has(position)) failedIndexes.push(item.index);
+        });
+      } catch (error) {
+        failureReasons.push(toMessage(error));
+        failedIndexes.push(...batch.map((item) => item.index));
+      }
+    }
+
+    const visionSeconds = Math.round((Date.now() - startedAt) / 1000);
+    let localOcrError = "";
+    if (failedIndexes.length > 0) {
+      const reason = shortenNotice(failureReasons[0] ?? "");
+      setNotice(
+        `${failedIndexes.length} 张图片视觉识别失败，改用本地 Paddle OCR 识别这几张${reason ? `（${reason}）` : ""}。`,
       );
-      pages.push(...(data.pages ?? []));
+      try {
+        const localPages = await runBrowserOcr(
+          failedIndexes.map((index) => sourceFiles[index]),
+          setNotice,
+        );
+        localPages.forEach((page, position) => {
+          pagesByIndex[failedIndexes[position]] = page;
+        });
+      } catch (error) {
+        localOcrError = toMessage(error);
+      }
     }
 
+    const pages = pagesByIndex.filter((page): page is ImportTextPage => page !== null);
     if (pages.length === 0) {
-      throw new Error("视觉 OCR 没有返回文字，请重试或改用更清晰的截图。");
+      throw new Error(
+        localOcrError || failureReasons[0] || "视觉 OCR 没有返回文字，请重试或改用更清晰的截图。",
+      );
     }
 
-    await recognizeTextPages(
-      bankId,
-      pages,
-      "图片",
-      `${engineLabel}识别完成，正在用 DeepSeek 解析`,
-    );
+    const visionCount = files.length - failedIndexes.length;
+    const summary = [
+      visionCount > 0
+        ? `${engineLabel}识别 ${visionCount} 张，用时 ${visionSeconds} 秒${models.size ? `（${[...models].join("、")}）` : ""}`
+        : "",
+      failedIndexes.length > 0 && !localOcrError ? `本地 OCR 识别 ${failedIndexes.length} 张` : "",
+      localOcrError ? `${files.length - pages.length} 张未能识别（${shortenNotice(localOcrError)}）` : "",
+    ]
+      .filter(Boolean)
+      .join("，");
+
+    await recognizeTextPages(bankId, pages, "图片", `${summary}，正在用 DeepSeek 解析`);
   }
 
   async function recognizeImagesWithBrowserOcr(bankId: string) {
@@ -973,7 +1039,11 @@ export function ErrorBankApp() {
         },
       );
       const totalBytes = compressedFiles.reduce((sum, file) => sum + file.size, 0);
-      const visionBatches = Math.ceil(compressedFiles.length / VISION_OCR_BATCH_COUNT);
+      const visionBatches = batchFilesByLimits(
+        compressedFiles,
+        VISION_OCR_BATCH_COUNT,
+        MAX_VISION_OCR_BATCH_BYTES,
+      ).length;
 
       setImportFiles(compressedFiles);
 
@@ -2077,10 +2147,11 @@ function ImportSheet(props: {
   const commitBatchCount =
     selectedCount > 0 ? Math.ceil(selectedCount / QUESTION_COMMIT_BATCH_SIZE) : 0;
   const imageTotalBytes = props.imageFiles.reduce((sum, file) => sum + file.size, 0);
-  const imageBatchCount =
-    props.imageFiles.length > 0
-      ? Math.ceil(props.imageFiles.length / VISION_OCR_BATCH_COUNT)
-      : 0;
+  const imageBatchCount = batchFilesByLimits(
+    props.imageFiles,
+    VISION_OCR_BATCH_COUNT,
+    MAX_VISION_OCR_BATCH_BYTES,
+  ).length;
   const documentTotalBytes = props.documentFiles.reduce((sum, file) => sum + file.size, 0);
   const hasImportInput =
     props.mode === "images"
@@ -3259,14 +3330,6 @@ function buildImportFileBatches(files: File[]): File[][] {
 
   if (currentBatch.length > 0) batches.push(currentBatch);
   return batches;
-}
-
-function chunkFiles(files: File[], size: number): File[][] {
-  const chunks: File[][] = [];
-  for (let index = 0; index < files.length; index += size) {
-    chunks.push(files.slice(index, index + size));
-  }
-  return chunks;
 }
 
 function mergeImportItems(existingQuestions: Question[], items: ImportItem[]): ImportItem[] {

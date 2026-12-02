@@ -102,7 +102,7 @@ export function getAIConfig(envSource: Record<string, string | undefined>): Runt
     gemini: {
       apiKey: envText(envSource, "GEMINI_API_KEY"),
       model:
-        envText(envSource, "GEMINI_MODEL") || config.gemini?.model || "gemini-3.5-flash",
+        envText(envSource, "GEMINI_MODEL") || config.gemini?.model || "gemini-3.6-flash",
     },
     prompts: {
       imageImport: promptFrom(config.prompts?.imageImport, defaultImageImportPrompt()),

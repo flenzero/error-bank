@@ -6,9 +6,23 @@ import type { ImportTextPage } from "./importTextBatches";
 const LLAMA_VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 const MOONDREAM_MODEL = "@cf/moondream/moondream3.1-9B-A2B";
 
+/** Tried after the configured model (GEMINI_MODEL / config/ai.settings.json). */
+const GEMINI_FALLBACK_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash-lite"];
+/**
+ * Copying text off a screenshot needs no reasoning. Gemini 3 thinks at
+ * "medium" by default, which made one screenshot take minutes. A model that
+ * rejects a level is retried with the next one; null sends no thinkingConfig.
+ */
+const GEMINI_THINKING_LEVELS: Array<string | null> = ["minimal", "low", null];
+/** One model call. A screenshot normally comes back in 5–20 s. */
+const VISION_ATTEMPT_TIMEOUT_MS = 60_000;
+/** Stop trying more models for one image after this; the client then runs local OCR on it. */
+const VISION_IMAGE_BUDGET_MS = 120_000;
+
 const VISION_OCR_PROMPT = [
-  "这是中文题目图片（手机题库 App 截图、试卷或书页）。请完整抄写图中文字，不要总结、不要翻译。",
-  "必须包含：题型、题号、完整题干、全部选项、参考答案、答案解析。",
+  "这是中文题目图片（手机题库 App 截图、试卷或书页）。请逐字抄写图中实际出现的文字，不要总结、不要翻译、不要解题。",
+  "按原样抄写图中出现的题型、题号、完整题干、全部选项；图中印有参考答案、答案解析时也照抄。",
+  "图中没有出现的内容一律不写：没有答案就不写答案，没有解析就不写解析，绝对不要自己作答或补写。",
   "选项如果只有绿色√或红色×、没有印刷 A/B/C/D，请按从上到下写成：",
   "A. 选项正文",
   "B. 选项正文",
@@ -34,6 +48,78 @@ type EnvWithAi = {
   AI?: WorkersAiBinding;
 };
 
+export type VisionEngine = "gemini" | "openai" | "workers-ai";
+
+/** A recognized page; index is the image's position in the request. */
+export type VisionOcrPage = ImportTextPage & { index: number };
+
+export type VisionOcrFailure = {
+  index: number;
+  fileName: string;
+  message: string;
+};
+
+/** Per-image timing, returned to the client and logged, to see where time goes. */
+export type VisionOcrDiagnostic = {
+  index: number;
+  fileName: string;
+  bytes: number;
+  ok: boolean;
+  engine?: VisionEngine;
+  model?: string;
+  ms: number;
+  /** One entry per model call, e.g. "gemini-3.6-flash[minimal]:ok 7.9s". */
+  attempts: string[];
+  thoughtsTokens?: number;
+  outputTokens?: number;
+};
+
+export type VisionOcrResult = {
+  pages: VisionOcrPage[];
+  failures: VisionOcrFailure[];
+  diagnostics: VisionOcrDiagnostic[];
+};
+
+type InlineImage = {
+  mimeType: string;
+  base64: string;
+};
+
+type RecognizedText = {
+  text: string;
+  engine: VisionEngine;
+  model: string;
+  thoughtsTokens?: number;
+  outputTokens?: number;
+};
+
+/** What the images of one request learn about the engines, so each problem costs one call. */
+type VisionRunState = {
+  geminiDeadModels: Set<string>;
+  geminiThinkingLevel: Map<string, string | null>;
+  geminiLocationBlocked: boolean;
+  openAiSkipReasoning: boolean;
+  workersAiAgreement?: Promise<void>;
+};
+
+type AiConfig = ReturnType<typeof getAIConfig>;
+
+type EngineAvailability = {
+  gemini: boolean;
+  openai: boolean;
+  workersAi: boolean;
+};
+
+class VisionHttpError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "VisionHttpError";
+    this.status = status;
+  }
+}
+
 export function hasWorkersAiBinding(): boolean {
   return Boolean((env as EnvWithAi).AI);
 }
@@ -46,297 +132,460 @@ export function canUseOpenAiVisionOcr(envSource: Record<string, string | undefin
   return Boolean(getAIConfig(envSource).openai.apiKey);
 }
 
+/**
+ * Recognize every image in parallel. Each image tries Gemini, then OpenAI,
+ * then Workers AI on its own, so one bad image does not send the others to a
+ * slower engine. Images that every engine fails on come back in `failures`.
+ */
 export async function recognizeTextPagesFromImages(
   files: File[],
   envSource: Record<string, string | undefined>,
-): Promise<ImportTextPage[]> {
-  if (files.length === 0) return [];
-
-  const failures: string[] = [];
-
-  // Prefer Gemini Flash for Chinese quiz screenshots.
-  if (canUseGeminiVisionOcr(envSource)) {
-    try {
-      return await recognizeWithGeminiVision(files, envSource);
-    } catch (error) {
-      failures.push(summarizeVisionFailure("Gemini", error));
-    }
+): Promise<VisionOcrResult> {
+  const aiConfig = getAIConfig(envSource);
+  const engines: EngineAvailability = {
+    gemini: Boolean(aiConfig.gemini.apiKey),
+    openai: Boolean(aiConfig.openai.apiKey),
+    workersAi: hasWorkersAiBinding(),
+  };
+  if (!engines.gemini && !engines.openai && !engines.workersAi) {
+    throw new Error("未配置可用的视觉 OCR（可配置 GEMINI_API_KEY）。");
   }
 
-  if (canUseOpenAiVisionOcr(envSource)) {
-    try {
-      return await recognizeWithOpenAiVision(files, envSource);
-    } catch (error) {
-      failures.push(summarizeVisionFailure("OpenAI", error));
-    }
-  }
+  const state: VisionRunState = {
+    geminiDeadModels: new Set(),
+    geminiThinkingLevel: new Map(),
+    geminiLocationBlocked: false,
+    openAiSkipReasoning: false,
+  };
 
-  if (hasWorkersAiBinding()) {
-    try {
-      const pages: ImportTextPage[] = [];
-      for (const file of files) {
-        pages.push({
-          fileName: file.name,
-          text: await recognizeWithWorkersAi(file),
-        });
+  const outcomes = await Promise.all(
+    files.map((file, index) => recognizeOneImage(file, index, aiConfig, engines, state)),
+  );
+
+  const result: VisionOcrResult = { pages: [], failures: [], diagnostics: [] };
+  for (const outcome of outcomes) {
+    result.diagnostics.push(outcome.diagnostic);
+    if (outcome.page) result.pages.push(outcome.page);
+    if (outcome.failure) result.failures.push(outcome.failure);
+  }
+  return result;
+}
+
+async function recognizeOneImage(
+  file: File,
+  index: number,
+  aiConfig: AiConfig,
+  engines: EngineAvailability,
+  state: VisionRunState,
+): Promise<{ page?: VisionOcrPage; failure?: VisionOcrFailure; diagnostic: VisionOcrDiagnostic }> {
+  const startedAt = Date.now();
+  const deadline = startedAt + VISION_IMAGE_BUDGET_MS;
+  const attempts: string[] = [];
+  const errors: string[] = [];
+  let recognized: RecognizedText | null = null;
+
+  try {
+    const image = await fileToInlineData(file);
+
+    if (engines.gemini) {
+      try {
+        recognized = await recognizeWithGemini(image, aiConfig, state, attempts, deadline);
+      } catch (error) {
+        errors.push(summarizeVisionFailure("Gemini", error));
       }
-      return pages;
+    }
+
+    if (!recognized && engines.openai) {
+      try {
+        recognized = await recognizeWithOpenAi(image, aiConfig, state, attempts, deadline);
+      } catch (error) {
+        errors.push(summarizeVisionFailure("OpenAI", error));
+      }
+    }
+
+    if (!recognized && engines.workersAi) {
+      try {
+        recognized = await recognizeWithWorkersAi(image, state, attempts);
+      } catch (error) {
+        errors.push(summarizeVisionFailure("Workers AI", error));
+      }
+    }
+  } catch (error) {
+    errors.push(toErrorMessage(error));
+  }
+
+  const diagnostic: VisionOcrDiagnostic = {
+    index,
+    fileName: file.name,
+    bytes: file.size,
+    ok: Boolean(recognized),
+    engine: recognized?.engine,
+    model: recognized?.model,
+    ms: Date.now() - startedAt,
+    attempts,
+    thoughtsTokens: recognized?.thoughtsTokens,
+    outputTokens: recognized?.outputTokens,
+  };
+
+  if (!recognized) {
+    return {
+      diagnostic,
+      failure: {
+        index,
+        fileName: file.name,
+        message: errors.join("；") || "视觉 OCR 未识别出文字。",
+      },
+    };
+  }
+
+  return {
+    diagnostic,
+    page: { index, fileName: file.name, text: normalizeOcrImportText(recognized.text) },
+  };
+}
+
+async function recognizeWithGemini(
+  image: InlineImage,
+  aiConfig: AiConfig,
+  state: VisionRunState,
+  attempts: string[],
+  deadline: number,
+): Promise<RecognizedText> {
+  const apiKey = aiConfig.gemini.apiKey;
+  if (!apiKey) throw new Error("未配置 GEMINI_API_KEY。");
+
+  const errors: string[] = [];
+  for (const model of uniqueModels([aiConfig.gemini.model, ...GEMINI_FALLBACK_MODELS])) {
+    if (state.geminiLocationBlocked) break;
+    if (state.geminiDeadModels.has(model)) continue;
+    if (deadline - Date.now() < 5_000) {
+      errors.push("超出单张图片的时间上限");
+      break;
+    }
+
+    try {
+      return await callGeminiModel(apiKey, model, image, state, attempts, deadline);
     } catch (error) {
-      failures.push(summarizeVisionFailure("Workers AI", error));
+      const message = toErrorMessage(error);
+      errors.push(`${model}:${message}`);
+      if (isGeminiLocationError(message)) {
+        state.geminiLocationBlocked = true;
+        break;
+      }
+      // A retired model or an exhausted quota will not recover within this request.
+      if (isModelUnavailableError(error) || isRateLimitError(message)) {
+        state.geminiDeadModels.add(model);
+      }
     }
   }
 
+  if (state.geminiLocationBlocked) {
+    throw new Error(
+      "Gemini 当前出站节点地区不可用（常见于 Cloudflare 香港节点）。已自动尝试备用视觉识别。",
+    );
+  }
   throw new Error(
-    failures[0] || "未配置可用的视觉 OCR（可配置 GEMINI_API_KEY）。",
+    `Gemini 视觉识别失败${errors.length ? `（${shortenErrorList(errors)}）` : ""}`,
   );
 }
 
-async function recognizeWithGeminiVision(
-  files: File[],
-  envSource: Record<string, string | undefined>,
-): Promise<ImportTextPage[]> {
-  const aiConfig = getAIConfig(envSource);
-  if (!aiConfig.gemini.apiKey) {
-    throw new Error("未配置 GEMINI_API_KEY。");
-  }
+/** Call one model, lowering the thinking level until the model accepts it. */
+async function callGeminiModel(
+  apiKey: string,
+  model: string,
+  image: InlineImage,
+  state: VisionRunState,
+  attempts: string[],
+  deadline: number,
+): Promise<RecognizedText> {
+  const levels = state.geminiThinkingLevel.has(model)
+    ? [state.geminiThinkingLevel.get(model) ?? null]
+    : GEMINI_THINKING_LEVELS;
 
-  const modelCandidates = uniqueModels([
-    aiConfig.gemini.model,
-    "gemini-3.5-flash",
-    "gemini-3.6-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-flash-latest",
-  ]);
-
-  const pages: ImportTextPage[] = [];
-  for (const file of files) {
-    const { mimeType, base64 } = await fileToInlineData(file);
-    const errors: string[] = [];
-    let text = "";
-    let locationBlocked = false;
-
-    for (const model of modelCandidates) {
-      try {
-        text = await callGeminiGenerateContent({
-          apiKey: aiConfig.gemini.apiKey,
-          model,
-          mimeType,
-          base64,
-          prompt: VISION_OCR_PROMPT,
-        });
-        if (text) break;
-        errors.push(`${model}:空结果`);
-      } catch (error) {
-        const message = toErrorMessage(error);
-        errors.push(`${model}:${message}`);
-        if (isGeminiLocationError(message)) {
-          locationBlocked = true;
-          break;
-        }
-      }
+  let lastError: unknown = new Error("没有可用的思考级别");
+  for (const level of levels) {
+    const attemptStartedAt = Date.now();
+    const label = `${model}[${level ?? "default"}]`;
+    try {
+      const result = await callGeminiGenerateContent({
+        apiKey,
+        model,
+        image,
+        thinkingLevel: level,
+        timeoutMs: attemptTimeout(deadline),
+      });
+      state.geminiThinkingLevel.set(model, level);
+      attempts.push(`${label}:ok ${secondsSince(attemptStartedAt)}`);
+      return {
+        text: result.text,
+        engine: "gemini",
+        model: result.modelVersion && result.modelVersion !== model
+          ? `${model}→${result.modelVersion}`
+          : model,
+        thoughtsTokens: result.thoughtsTokens,
+        outputTokens: result.outputTokens,
+      };
+    } catch (error) {
+      lastError = error;
+      attempts.push(`${label}:${shortError(error)} ${secondsSince(attemptStartedAt)}`);
+      const rejectedThinking =
+        error instanceof VisionHttpError &&
+        error.status === 400 &&
+        /thinking/i.test(error.message);
+      if (!rejectedThinking) throw error;
     }
-
-    if (!text) {
-      if (locationBlocked) {
-        throw new Error(
-          "Gemini 当前出站节点地区不可用（常见于 Cloudflare 香港节点）。已自动尝试备用视觉识别。",
-        );
-      }
-      throw new Error(
-        `Gemini 视觉识别失败：${file.name}${errors.length ? `（${shortenErrorList(errors)}）` : ""}`,
-      );
-    }
-
-    pages.push({
-      fileName: file.name,
-      text: normalizeOcrImportText(text),
-    });
   }
-
-  return pages;
+  throw lastError;
 }
 
 async function callGeminiGenerateContent(input: {
   apiKey: string;
   model: string;
-  mimeType: string;
-  base64: string;
-  prompt: string;
-}): Promise<string> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`;
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-goog-api-key": input.apiKey,
-    },
-    body: JSON.stringify({
+  image: InlineImage;
+  thinkingLevel: string | null;
+  timeoutMs: number;
+}): Promise<{
+  text: string;
+  modelVersion?: string;
+  thoughtsTokens?: number;
+  outputTokens?: number;
+}> {
+  // No temperature: Gemini 3 ignores it and newer models reject it.
+  const generationConfig: Record<string, unknown> = { maxOutputTokens: 8192 };
+  if (input.thinkingLevel) {
+    generationConfig.thinkingConfig = { thinkingLevel: input.thinkingLevel };
+  }
+
+  const { response, payload } = await postJson(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`,
+    { "x-goog-api-key": input.apiKey },
+    {
       contents: [
         {
           role: "user",
           parts: [
-            { text: input.prompt },
-            {
-              inlineData: {
-                mimeType: input.mimeType,
-                data: input.base64,
-              },
-            },
+            { text: VISION_OCR_PROMPT },
+            { inlineData: { mimeType: input.image.mimeType, data: input.image.base64 } },
           ],
         },
       ],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 8192,
-      },
-    }),
-  });
+      generationConfig,
+    },
+    input.timeoutMs,
+  );
 
-  const payload = (await response.json()) as Record<string, unknown>;
   if (!response.ok) {
-    const message = extractGeminiError(payload) || `Gemini 请求失败：${response.status}`;
-    throw new Error(message);
+    throw new VisionHttpError(
+      response.status,
+      extractGeminiError(payload) || `Gemini 请求失败：${response.status}`,
+    );
   }
 
   const text = extractGeminiText(payload);
   if (!text) {
-    throw new Error(`Gemini 未返回文字（${input.model}）`);
+    const reason = extractGeminiFinishReason(payload);
+    throw new Error(`Gemini 未返回文字${reason ? `（${reason}）` : ""}`);
   }
-  return text;
+
+  const usage = payload.usageMetadata as Record<string, unknown> | undefined;
+  return {
+    text,
+    modelVersion: typeof payload.modelVersion === "string" ? payload.modelVersion : undefined,
+    thoughtsTokens: numberOrUndefined(usage?.thoughtsTokenCount),
+    outputTokens: numberOrUndefined(usage?.candidatesTokenCount),
+  };
 }
 
-async function recognizeWithWorkersAi(file: File): Promise<string> {
+async function recognizeWithOpenAi(
+  image: InlineImage,
+  aiConfig: AiConfig,
+  state: VisionRunState,
+  attempts: string[],
+  deadline: number,
+): Promise<RecognizedText> {
+  const apiKey = aiConfig.openai.apiKey;
+  if (!apiKey) throw new Error("未配置 OPENAI_API_KEY。");
+  const model = aiConfig.openai.model;
+
+  const request = async (withReasoning: boolean) => {
+    const attemptStartedAt = Date.now();
+    const label = `${model}[${withReasoning ? "low" : "default"}]`;
+    try {
+      // No temperature: the GPT-5 family rejects it. Low reasoning keeps OCR fast.
+      const { response, payload } = await postJson(
+        "https://api.openai.com/v1/responses",
+        { Authorization: `Bearer ${apiKey}` },
+        {
+          model,
+          ...(withReasoning ? { reasoning: { effort: "low" } } : {}),
+          input: [
+            {
+              role: "user",
+              content: [
+                { type: "input_text", text: VISION_OCR_PROMPT },
+                {
+                  type: "input_image",
+                  image_url: toDataUri(image),
+                  detail: "high",
+                },
+              ],
+            },
+          ],
+        },
+        attemptTimeout(deadline),
+      );
+
+      if (!response.ok) {
+        const message =
+          typeof (payload.error as { message?: unknown } | undefined)?.message === "string"
+            ? (payload.error as { message: string }).message
+            : `OpenAI 视觉 OCR 失败：${response.status}`;
+        throw new VisionHttpError(response.status, message);
+      }
+
+      const text = extractOpenAiOutputText(payload);
+      if (!text) throw new Error("OpenAI 未返回文字");
+      attempts.push(`${label}:ok ${secondsSince(attemptStartedAt)}`);
+      return text;
+    } catch (error) {
+      attempts.push(`${label}:${shortError(error)} ${secondsSince(attemptStartedAt)}`);
+      throw error;
+    }
+  };
+
+  let text: string;
+  if (state.openAiSkipReasoning) {
+    text = await request(false);
+  } else {
+    try {
+      text = await request(true);
+    } catch (error) {
+      // Models without reasoning (gpt-4o, gpt-4.1…) reject the parameter.
+      const rejectedReasoning =
+        error instanceof VisionHttpError &&
+        error.status === 400 &&
+        /reasoning/i.test(error.message);
+      if (!rejectedReasoning) throw error;
+      state.openAiSkipReasoning = true;
+      text = await request(false);
+    }
+  }
+
+  return { text, engine: "openai", model };
+}
+
+async function recognizeWithWorkersAi(
+  image: InlineImage,
+  state: VisionRunState,
+  attempts: string[],
+): Promise<RecognizedText> {
   const ai = (env as EnvWithAi).AI;
   if (!ai) {
     throw new Error("当前 Worker 未绑定 Workers AI。");
   }
 
-  const dataUri = await fileToDataUri(file);
-  const candidates: string[] = [];
-  const errors: string[] = [];
+  const dataUri = toDataUri(image);
+  // Llama needs its license accepted once; share that call across the request.
+  state.workersAiAgreement ??= ai.run(LLAMA_VISION_MODEL, { prompt: "agree" }).then(
+    () => undefined,
+    () => undefined, // Agreement may already be accepted.
+  );
 
-  try {
-    const moondreamResult = await ai.run(MOONDREAM_MODEL, {
-      task: "query",
-      image: dataUri,
-      question: VISION_OCR_PROMPT,
-      stream: false,
-      reasoning: false,
-      temperature: 0.0,
-      max_tokens: 2200,
-    });
-    const text = extractModelText(moondreamResult);
-    if (text) candidates.push(text);
-    else errors.push(`moondream空结果:${summarizeUnknown(moondreamResult)}`);
-  } catch (error) {
-    errors.push(`moondream:${toErrorMessage(error)}`);
-  }
+  const runModel = async (name: string, run: () => Promise<unknown>) => {
+    const attemptStartedAt = Date.now();
+    try {
+      const result = await run();
+      const text = extractModelText(result);
+      attempts.push(`${name}:${text ? "ok" : "空结果"} ${secondsSince(attemptStartedAt)}`);
+      return text
+        ? { name, text }
+        : { name, error: `${name}空结果:${summarizeUnknown(result)}` };
+    } catch (error) {
+      attempts.push(`${name}:${shortError(error)} ${secondsSince(attemptStartedAt)}`);
+      return { name, error: `${name}:${toErrorMessage(error)}` };
+    }
+  };
 
-  try {
-    await ai.run(LLAMA_VISION_MODEL, { prompt: "agree" });
-  } catch {
-    // Agreement may already be accepted.
-  }
-
-  try {
-    const llamaResult = await ai.run(LLAMA_VISION_MODEL, {
-      messages: [
-        {
-          role: "user",
-          content: [
-            { type: "text", text: VISION_OCR_PROMPT },
-            { type: "image_url", image_url: { url: dataUri } },
-          ],
-        },
-      ],
-      max_tokens: 1800,
-      temperature: 0.1,
-    });
-    const text = extractModelText(llamaResult);
-    if (text) candidates.push(text);
-    else errors.push(`llama空结果:${summarizeUnknown(llamaResult)}`);
-  } catch (error) {
-    errors.push(`llama:${toErrorMessage(error)}`);
-  }
-
-  const best = pickBestOcrText(candidates);
-  if (!best) {
-    throw new Error(
-      `视觉 OCR 未识别出文字：${file.name}${errors.length ? `（${errors.join("；")}）` : ""}`,
-    );
-  }
-  return normalizeOcrImportText(best);
-}
-
-async function recognizeWithOpenAiVision(
-  files: File[],
-  envSource: Record<string, string | undefined>,
-): Promise<ImportTextPage[]> {
-  const aiConfig = getAIConfig(envSource);
-  if (!aiConfig.openai.apiKey) {
-    throw new Error("未配置 OPENAI_API_KEY。");
-  }
-
-  const pages: ImportTextPage[] = [];
-  for (const file of files) {
-    const dataUri = await fileToDataUri(file);
-    const response = await fetch("https://api.openai.com/v1/responses", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${aiConfig.openai.apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: aiConfig.openai.model,
-        temperature: 0.1,
-        input: [
-          {
-            role: "user",
-            content: [
-              { type: "input_text", text: VISION_OCR_PROMPT },
-              {
-                type: "input_image",
-                image_url: dataUri,
-                detail: "high",
-              },
-            ],
-          },
-        ],
+  const results = await Promise.all([
+    runModel("moondream", () =>
+      ai.run(MOONDREAM_MODEL, {
+        task: "query",
+        image: dataUri,
+        question: VISION_OCR_PROMPT,
+        stream: false,
+        reasoning: false,
+        temperature: 0.0,
+        max_tokens: 2200,
       }),
-    });
+    ),
+    state.workersAiAgreement.then(() =>
+      runModel("llama", () =>
+        ai.run(LLAMA_VISION_MODEL, {
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", text: VISION_OCR_PROMPT },
+                { type: "image_url", image_url: { url: dataUri } },
+              ],
+            },
+          ],
+          max_tokens: 1800,
+          temperature: 0.1,
+        }),
+      ),
+    ),
+  ]);
 
-    const payload = (await response.json()) as Record<string, unknown>;
-    if (!response.ok) {
-      const message =
-        typeof (payload.error as { message?: unknown } | undefined)?.message === "string"
-          ? (payload.error as { message: string }).message
-          : `OpenAI 视觉 OCR 失败：${response.status}`;
-      throw new Error(message);
-    }
-
-    const text = extractOpenAiOutputText(payload);
-    if (!text) {
-      throw new Error(`视觉 OCR 未识别出文字：${file.name}`);
-    }
-    pages.push({
-      fileName: file.name,
-      text: normalizeOcrImportText(text),
-    });
+  const best = results
+    .filter((item): item is { name: string; text: string } => typeof item.text === "string")
+    .map((item) => ({ ...item, score: scoreOcrText(item.text) }))
+    .sort((left, right) => right.score - left.score)[0];
+  if (!best) {
+    const errors = results.map((item) => item.error).filter(Boolean);
+    throw new Error(`视觉 OCR 未识别出文字${errors.length ? `（${errors.join("；")}）` : ""}`);
   }
-
-  return pages;
+  return { text: best.text, engine: "workers-ai", model: best.name };
 }
 
-function pickBestOcrText(candidates: string[]): string {
-  const ranked = candidates
-    .map((text) => ({ text, score: scoreOcrText(text) }))
-    .sort((left, right) => right.score - left.score);
-  return ranked[0]?.text ?? "";
+/** POST JSON and read the reply, with one timeout covering both. */
+async function postJson(
+  url: string,
+  headers: Record<string, string>,
+  body: unknown,
+  timeoutMs: number,
+): Promise<{ response: Response; payload: Record<string, unknown> }> {
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const text = await response.text();
+    let payload: Record<string, unknown> = {};
+    try {
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === "object") payload = parsed as Record<string, unknown>;
+    } catch {
+      payload = { error: { message: text.slice(0, 200) || `HTTP ${response.status}` } };
+    }
+    return { response, payload };
+  } catch (error) {
+    if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+      throw new Error(`请求超时（${Math.round(timeoutMs / 1000)} 秒）`);
+    }
+    throw error;
+  }
+}
+
+function attemptTimeout(deadline: number): number {
+  return Math.max(1_000, Math.min(VISION_ATTEMPT_TIMEOUT_MS, deadline - Date.now()));
 }
 
 function scoreOcrText(text: string): number {
   const normalized = text.normalize("NFKC");
-  const cjk = (normalized.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  const cjk = (normalized.match(/[一-鿿]/g) ?? []).length;
   const answers = /参考答案|正确答案|答案\s*[:：]/.test(normalized) ? 50 : 0;
   const explanation = /答案解析|解析/.test(normalized) ? 25 : 0;
   const letterOptions = (normalized.match(/(?:^|\n)\s*[A-H][.．、]/g) ?? []).length;
@@ -344,21 +593,25 @@ function scoreOcrText(text: string): number {
   return cjk + answers + explanation + letterOptions * 35 + abilityWords * 8;
 }
 
-async function fileToInlineData(file: File): Promise<{ mimeType: string; base64: string }> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let binary = "";
-  for (const byte of bytes) {
-    binary += String.fromCharCode(byte);
-  }
+async function fileToInlineData(file: File): Promise<InlineImage> {
   return {
     mimeType: file.type || "image/jpeg",
-    base64: btoa(binary),
+    base64: bytesToBase64(new Uint8Array(await file.arrayBuffer())),
   };
 }
 
-async function fileToDataUri(file: File): Promise<string> {
-  const { mimeType, base64 } = await fileToInlineData(file);
-  return `data:${mimeType};base64,${base64}`;
+/** Base64 in 32KB chunks; one String.fromCharCode per byte was needlessly slow. */
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function toDataUri(image: InlineImage): string {
+  return `data:${image.mimeType};base64,${image.base64}`;
 }
 
 function extractGeminiText(payload: Record<string, unknown>): string {
@@ -376,13 +629,29 @@ function extractGeminiText(payload: Record<string, unknown>): string {
       if (
         part &&
         typeof part === "object" &&
-        typeof (part as { text?: unknown }).text === "string"
+        typeof (part as { text?: unknown }).text === "string" &&
+        // Thought summaries are not part of the answer.
+        (part as { thought?: unknown }).thought !== true
       ) {
         chunks.push((part as { text: string }).text);
       }
     }
   }
   return chunks.join("\n").trim();
+}
+
+function extractGeminiFinishReason(payload: Record<string, unknown>): string {
+  const candidates = payload.candidates;
+  if (Array.isArray(candidates) && candidates[0] && typeof candidates[0] === "object") {
+    const reason = (candidates[0] as { finishReason?: unknown }).finishReason;
+    if (typeof reason === "string") return reason;
+  }
+  const feedback = payload.promptFeedback;
+  if (feedback && typeof feedback === "object") {
+    const blockReason = (feedback as { blockReason?: unknown }).blockReason;
+    if (typeof blockReason === "string") return blockReason;
+  }
+  return "";
 }
 
 function extractGeminiError(payload: Record<string, unknown>): string {
@@ -393,8 +662,9 @@ function extractGeminiError(payload: Record<string, unknown>): string {
 }
 
 function extractModelText(result: unknown): string {
-  const found = collectTextCandidates(result);
-  return pickBestOcrText(found);
+  return collectTextCandidates(result)
+    .map((text) => ({ text, score: scoreOcrText(text) }))
+    .sort((left, right) => right.score - left.score)[0]?.text ?? "";
 }
 
 function collectTextCandidates(value: unknown, depth = 0): string[] {
@@ -461,12 +731,23 @@ function isGeminiLocationError(message: string): boolean {
   return /location is not supported|FAILED_PRECONDITION/i.test(message);
 }
 
+function isModelUnavailableError(error: unknown): boolean {
+  if (error instanceof VisionHttpError && error.status === 404) return true;
+  return /no longer available|is not found for API version|not supported for generateContent/i.test(
+    toErrorMessage(error),
+  );
+}
+
+function isRateLimitError(message: string): boolean {
+  return /quota|rate.?limit|exceeded your current quota|RESOURCE_EXHAUSTED/i.test(message);
+}
+
 function summarizeVisionFailure(engine: string, error: unknown): string {
   const message = toErrorMessage(error);
   if (isGeminiLocationError(message)) {
     return `${engine}：当前节点地区不可用`;
   }
-  if (/quota|rate.?limit|exceeded your current quota/i.test(message)) {
+  if (isRateLimitError(message)) {
     return `${engine}：免费额度不足或限流`;
   }
   if (/no longer available|is not found for API version/i.test(message)) {
@@ -480,6 +761,19 @@ function shortenErrorList(errors: string[]): string {
     .map((item) => item.replace(/\s+/g, " ").slice(0, 120))
     .slice(0, 3)
     .join("；");
+}
+
+function shortError(error: unknown): string {
+  const status = error instanceof VisionHttpError ? `${error.status} ` : "";
+  return `${status}${toErrorMessage(error).replace(/\s+/g, " ").slice(0, 80)}`;
+}
+
+function secondsSince(startedAt: number): string {
+  return `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
+}
+
+function numberOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function toErrorMessage(error: unknown): string {

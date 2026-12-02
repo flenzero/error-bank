@@ -1,8 +1,8 @@
 import { getBank } from "@/lib/db";
 import {
   formatBytes,
-  MAX_IMPORT_IMAGE_BATCH_BYTES,
   MAX_IMPORT_IMAGE_BYTES,
+  MAX_VISION_OCR_BATCH_BYTES,
   VISION_OCR_BATCH_COUNT,
 } from "@/lib/imageImportLimits";
 import { resolveWorkerEnv } from "@/lib/aiConfig";
@@ -48,21 +48,41 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
-    if (totalBytes > MAX_IMPORT_IMAGE_BATCH_BYTES) {
+    if (totalBytes > MAX_VISION_OCR_BATCH_BYTES) {
       return Response.json(
-        { error: `单批图片总大小不能超过 ${formatBytes(MAX_IMPORT_IMAGE_BATCH_BYTES)}。` },
+        { error: `单批图片总大小不能超过 ${formatBytes(MAX_VISION_OCR_BATCH_BYTES)}。` },
         { status: 413 },
       );
     }
 
-    const pages = await recognizeTextPagesFromImages(
+    const startedAt = Date.now();
+    const { pages, failures, diagnostics } = await recognizeTextPagesFromImages(
       files,
       resolveWorkerEnv(env as Record<string, string | undefined>),
     );
+    // One line per batch in Workers logs: which model answered and how long each image took.
+    console.log(
+      JSON.stringify({
+        event: "vision-ocr",
+        images: files.length,
+        bytes: totalBytes,
+        ms: Date.now() - startedAt,
+        diagnostics,
+      }),
+    );
+
+    if (pages.length === 0) {
+      return Response.json(
+        { error: failures[0]?.message || "视觉 OCR 没有识别出文字。", failures, diagnostics },
+        { status: 502 },
+      );
+    }
 
     return Response.json({
       pages,
-      engine: pages.length > 0 ? "vision" : "none",
+      failures,
+      diagnostics,
+      engine: "vision",
     });
   } catch (error) {
     return Response.json(
