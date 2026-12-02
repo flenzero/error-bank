@@ -185,6 +185,11 @@ export function looksLikeOptionCell(cell: string): boolean {
   return OPTION_CELL_RE.test(cell);
 }
 
+/** "借：股本" / "贷:长期股权投资" — a line of an accounting journal entry. */
+export function looksLikeJournalEntryCell(cell: string): boolean {
+  return /^\s*[借贷]\s*[:：]/u.test(cell);
+}
+
 /**
  * Text pasted from Word/Excel arrives tab-separated. Two or more consecutive
  * lines with 2+ tab cells become a Markdown table, unless the cells are
@@ -221,6 +226,13 @@ export function convertTabSeparatedTables(text: string): string {
       const optionCount = filled.filter(looksLikeOptionCell).length;
       run.push({ line: lines[index], cells, isOptions: optionCount * 2 >= filled.length });
       index += 1;
+    }
+
+    // Journal entries ("借：股本\t20 000" … "贷：长期股权投资\t34 000") line
+    // their amounts up with tabs but are not tables.
+    if (run.some((row) => row.cells.some(looksLikeJournalEntryCell))) {
+      output.push(...run.map((row) => row.line));
+      continue;
     }
 
     let cursor = 0;

@@ -94,7 +94,7 @@ npx wrangler secret put DEEPSEEK_API_KEY --name error-bank
 ```env
 AI_TEXT_PROVIDER=deepseek
 AI_IMAGE_PROVIDER=deepseek
-DEEPSEEK_MODEL=deepseek-v4-flash
+DEEPSEEK_MODEL=deepseek-flash
 OPENAI_MODEL=gpt-5-mini
 ```
 

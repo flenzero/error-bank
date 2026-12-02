@@ -3,7 +3,7 @@
   "imageProvider": "deepseek",
   "deepseek": {
     "baseUrl": "https://api.deepseek.com",
-    "model": "deepseek-v4-flash"
+    "model": "deepseek-flash"
   },
   "openai": {
     "model": "gpt-5-mini"

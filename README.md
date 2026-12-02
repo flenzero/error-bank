@@ -43,7 +43,7 @@ npx wrangler secret put OPENAI_API_KEY --name error-bank
 
 ```bash
 AI_TEXT_PROVIDER=deepseek
-DEEPSEEK_MODEL=deepseek-v4-flash
+DEEPSEEK_MODEL=deepseek-flash
 ```
 
 旧的 `config/ai.config.json` 已不再被读取（仍在 `.gitignore` 里）。把其中的 key 挪到 `.dev.vars` / Worker Secret 后可以删掉它；如果这个 key 曾经被构建进 `dist/` 并部署过，建议在 DeepSeek 控制台轮换（作废并重建）。

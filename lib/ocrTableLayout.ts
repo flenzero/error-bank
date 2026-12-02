@@ -1,4 +1,8 @@
-import { formatMarkdownTable, looksLikeOptionCell } from "./markdownTable";
+import {
+  formatMarkdownTable,
+  looksLikeJournalEntryCell,
+  looksLikeOptionCell,
+} from "./markdownTable";
 
 /** One recognized text box, as returned per line by ppu-paddle-ocr. */
 export type OcrTextItem = {
@@ -99,10 +103,11 @@ function buildTable(rows: OcrTextItem[][]): string[][] | null {
   if (grid.filter((row) => row.filter(Boolean).length >= 2).length < grid.length * 0.75) return null;
 
   // Quiz screenshots: "√ | 盈利能力" option rows, "A. 甲 | B. 乙" option grids,
-  // and "参考答案 | 我的答案" strips are not tables.
+  // "参考答案 | 我的答案" strips and "借：股本  20 000" journal entries are not tables.
   if (grid.every((row) => MARK_OR_LETTER_CELL_RE.test(row[0]))) return null;
   if (filled.filter(looksLikeOptionCell).length * 2 >= filled.length) return null;
   if (filled.some((cell) => QUIZ_SECTION_CELL_RE.test(cell))) return null;
+  if (filled.some(looksLikeJournalEntryCell)) return null;
 
   return grid;
 }

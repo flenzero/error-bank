@@ -181,3 +181,23 @@ test("OCR normalize output is stable when run twice", async () => {
   );
   assert.equal(normalizeOcrImportText(once), once);
 });
+
+test("OCR normalize keeps tab-aligned journal entries as lines, not a table", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "(2) 抵销分录：",
+      "借：股本\t20 000",
+      "资本公积\t9 000",
+      "盈余公积\t3 200",
+      "未分配利润—年末\t5 800",
+      "商誉\t3 600",
+      "贷：长期股权投资—乙公司\t34 000",
+      "少数股东权益\t7 600",
+    ].join("\n"),
+  );
+
+  assert.doesNotMatch(text, /\|/);
+  assert.match(text, /借[:：]股本\s+20 000/);
+  assert.match(text, /贷[:：]长期股权投资—乙公司\s+34 000/);
+});

@@ -110,3 +110,16 @@ test("wrapped paragraph lines with stray gaps stay plain text", async () => {
 
   assert.doesNotMatch(text, /\|/);
 });
+
+test("journal entries with aligned amounts stay plain text", async () => {
+  const { ocrLinesToText } = await importOcrTableLayout();
+  const text = ocrLinesToText([
+    [box("借：股本", 40, 60), box("20 000", 460, 60)],
+    [box("资本公积", 80, 100), box("9 000", 470, 100)],
+    [box("盈余公积", 80, 140), box("3 200", 470, 140)],
+    [box("贷：长期股权投资", 60, 180), box("34 000", 460, 180)],
+  ]);
+
+  assert.doesNotMatch(text, /\|/);
+  assert.match(text, /^借：股本 20 000$/m);
+});

@@ -90,7 +90,7 @@ write_env_file() {
     printf "AI_TEXT_PROVIDER=%s\n" "${AI_TEXT_PROVIDER:-deepseek}"
     printf "AI_IMAGE_PROVIDER=%s\n" "${AI_IMAGE_PROVIDER:-deepseek}"
     printf "DEEPSEEK_BASE_URL=%s\n" "${DEEPSEEK_BASE_URL:-https://api.deepseek.com}"
-    printf "DEEPSEEK_MODEL=%s\n" "${DEEPSEEK_MODEL:-deepseek-v4-flash}"
+    printf "DEEPSEEK_MODEL=%s\n" "${DEEPSEEK_MODEL:-deepseek-flash}"
     printf "OPENAI_MODEL=%s\n" "${OPENAI_MODEL:-gpt-5-mini}"
     if [[ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]]; then
       printf "CLOUDFLARE_ACCOUNT_ID=%s\n" "$CLOUDFLARE_ACCOUNT_ID"

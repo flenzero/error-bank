@@ -297,23 +297,35 @@ function parseImportedQuestionsPayload(content: string): ImportedQuestionsPayloa
 }
 
 function normalizeImportedQuestions(parsed: ImportedQuestionsPayload): NewQuestionInput[] {
-  const questions: NewQuestionInput[] = [];
+  const rawQuestions: unknown[] = Array.isArray(parsed?.questions) ? parsed.questions : [];
+  // Keep "DeepSeek" out of these messages: the client reads that word as a
+  // configuration error and stops importing the remaining batches.
+  if (rawQuestions.length === 0) {
+    throw new Error(
+      "AI 没在这段文字里找到完整的题目（常见原因：截图只拍到答案或解析，没拍到题干和要求）。请把题干那张截图一起导入，或检查下方识别文字是否完整。",
+    );
+  }
 
-  for (const question of parsed.questions) {
+  const questions: NewQuestionInput[] = [];
+  const rejected = new Set<string>();
+  for (const question of rawQuestions) {
     try {
       questions.push(
         normalizeQuestionInput({
-          ...question,
+          ...(question as NewQuestionInput),
           source: "ai",
         }),
       );
-    } catch {
+    } catch (error) {
       // Badly structured AI rows should not poison the whole batch.
+      rejected.add(error instanceof Error ? error.message : "格式不正确");
     }
   }
 
   if (questions.length === 0) {
-    throw new Error("AI 没有返回可入库的完整题目。");
+    throw new Error(
+      `AI 返回了 ${rawQuestions.length} 道题，但都缺少入库必需的内容（${[...rejected].slice(0, 3).join("；")}）。`,
+    );
   }
 
   return questions;

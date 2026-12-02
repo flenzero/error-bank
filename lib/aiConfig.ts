@@ -93,7 +93,7 @@ export function getAIConfig(envSource: Record<string, string | undefined>): Runt
       model:
         envText(envSource, "DEEPSEEK_MODEL") ||
         config.deepseek?.model ||
-        "deepseek-v4-flash",
+        "deepseek-flash",
     },
     openai: {
       apiKey: envText(envSource, "OPENAI_API_KEY"),
