@@ -201,3 +201,25 @@ test("OCR normalize keeps tab-aligned journal entries as lines, not a table", as
   assert.match(text, /借[:：]股本\s+20 000/);
   assert.match(text, /贷[:：]长期股权投资—乙公司\s+34 000/);
 });
+
+test("OCR normalize keeps circled numbers while still folding full-width text", async () => {
+  const { normalizeOcrImportText } = await importOcrNormalize();
+  const text = normalizeOcrImportText(
+    [
+      "下列说法中，正确的有（ ）。",
+      "①存货应按成本与可变现净值孰低计量",
+      "②固定资产应计提折旧",
+      "A．①②",
+      "B．②③",
+      "| 合并财务报表 |",
+      "| --- |",
+      "| ①将子公司的评估增值调整为公允价值<br>借：存货 1 100 |",
+    ].join("\n"),
+  );
+
+  assert.match(text, /^①存货/m);
+  assert.match(text, /^A\.\s*①②$/m);
+  assert.match(text, /\| ①将子公司/);
+  // Full-width punctuation is still folded.
+  assert.match(text, /借:存货 1 100/);
+});

@@ -77,11 +77,11 @@ import type {
   VisionOcrPage,
 } from "@/lib/visionOcr";
 import { RichText } from "./RichText";
+import { AnswerContent, EssayPrompt } from "./EssayContent";
 import { normalizeOcrImportText } from "@/lib/ocrImportNormalize";
 import {
   annotateImportDuplicates,
   hasAppendableEssayParts,
-  parseEssayQuestion,
   questionHasCategory,
   splitCategories,
 } from "@/lib/essay";
@@ -1939,7 +1939,7 @@ function ExamResultScreen(props: {
               <QuestionBody question={question} />
               <div className="answer-grid">
                 <p><b>你的答案</b><RichText text={formatAnswerByValues(question, answer)} /></p>
-                <p><b>正确答案</b><RichText text={formatAnswer(question)} /></p>
+                <p><b>正确答案</b><AnswerContent question={question} text={formatAnswer(question)} /></p>
               </div>
               <AnswerPanel question={question} onQuestionUpdated={props.onQuestionUpdated} />
             </article>
@@ -2432,7 +2432,7 @@ function ImportSheet(props: {
                   ) : null}
                   <p className="import-answer">
                     <b>答案</b>
-                    <RichText text={formatImportAnswer(item.question)} />
+                    <AnswerContent question={item.question} text={formatImportAnswer(item.question)} />
                   </p>
                   {item.duplicate ? (
                     <p className="duplicate-note">
@@ -2758,43 +2758,12 @@ function CompareQuestionSide({ label, question }: { label: string; question: Que
       ) : null}
       <p className="import-answer">
         <b>答案</b>
-        <RichText text={formatAnswer(question)} />
+        <AnswerContent question={question} text={formatAnswer(question)} />
       </p>
     </div>
   );
 }
 
-function EssayPrompt({
-  question,
-  titleTag = "h3",
-}: {
-  question: Question;
-  titleTag?: "h2" | "h3";
-}) {
-  if (question.type !== "essay") {
-    const Title = titleTag;
-    return <Title><RichText text={question.stem} /></Title>;
-  }
-
-  const parsed = parseEssayQuestion(question);
-  const visibleParts = parsed.parts.filter((part) => part.label || part.prompt);
-  if (!parsed.passage && visibleParts.length <= 1) {
-    const Title = titleTag;
-    return <Title><RichText text={question.stem} /></Title>;
-  }
-
-  return (
-    <span className="essay-prompt">
-      {parsed.passage ? <span className="essay-passage"><RichText text={parsed.passage} /></span> : null}
-      {visibleParts.map((part, index) => (
-        <span className="essay-part" key={`${part.label}-${index}`}>
-          {part.label ? <b>{part.label}</b> : null}
-          <RichText text={part.prompt} />
-        </span>
-      ))}
-    </span>
-  );
-}
 
 function QuestionCard(props: {
   question: Question;
@@ -2926,7 +2895,7 @@ function AnswerPanel({
     <div className="answer-panel">
       <div className="answer-item">
         <b>答案</b>
-        <span className="answer-text"><RichText text={formatAnswer(displayQuestion)} /></span>
+        <span className="answer-text"><AnswerContent question={displayQuestion} text={formatAnswer(displayQuestion)} /></span>
       </div>
       {displayQuestion.note ? (
         <div className="answer-item note-answer-item">

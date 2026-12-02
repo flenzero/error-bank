@@ -82,6 +82,30 @@ export function parseEssayQuestion(
   return { passage, parts, continuation };
 }
 
+/**
+ * An essay answer split per sub-question for display, or null when it does
+ * not split cleanly: fewer than two labeled sub-questions, a label missing
+ * from the answer or out of order, or text before the first label (which the
+ * split would hide).
+ */
+export function splitEssayAnswerForDisplay(
+  question: Pick<NewQuestionInput, "stem" | "answer" | "explanation">,
+): Array<{ label: string; answer: string }> | null {
+  const parsed = parseEssayQuestion(question);
+  if (parsed.parts.length < 2 || parsed.parts.some((part) => !part.label)) return null;
+
+  const text = joinAnswer(question.answer);
+  const found = parsed.parts.map((part) => findPartLabel(text, part.label));
+  let previousStart = -1;
+  for (const position of found) {
+    if (!position || position.start <= previousStart) return null;
+    previousStart = position.start;
+  }
+  if (text.slice(0, found[0]?.start ?? 0).trim()) return null;
+
+  return parsed.parts.map((part) => ({ label: part.label, answer: part.answer }));
+}
+
 export function flattenEssay(passage: string, parts: EssayPart[]): {
   stem: string;
   answer: string[];
@@ -298,22 +322,48 @@ function splitByPartLabels(text: string, parts: Array<{ label: string }>): strin
   if (labeled.length === 0) return [text, ...Array.from({ length: parts.length - 1 }, () => "")];
 
   const values = Array.from({ length: parts.length }, () => "");
-  const positions = parts.map((part) => {
-    if (!part.label) return -1;
-    const escaped = part.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const match = new RegExp(escaped).exec(text);
-    return match?.index ?? -1;
-  });
+  const positions = parts.map((part) => (part.label ? findPartLabel(text, part.label) : null));
 
-  for (const [index, start] of positions.entries()) {
-    if (start < 0) continue;
-    const next = positions.find((position, positionIndex) => positionIndex > index && position > start);
-    const chunk = text.slice(start, next).trim();
-    values[index] = chunk.replace(parts[index].label, "").trim();
+  for (const [index, found] of positions.entries()) {
+    if (!found) continue;
+    const next = positions.find(
+      (position, positionIndex) => positionIndex > index && position && position.start > found.start,
+    );
+    values[index] = text.slice(found.end, next?.start).trim();
   }
 
   if (values.every((item) => !item)) values[0] = text;
   return values;
+}
+
+/**
+ * Where a sub-question's label ("（1）") starts its answer. The answer often
+ * writes it with other bracket/digit widths ("(1)"), so those count as the
+ * same label; a label at the start of a line wins over one inside a sentence.
+ */
+function findPartLabel(text: string, label: string): { start: number; end: number } | null {
+  const pattern = partLabelPattern(label);
+  if (!pattern) return null;
+  const atLineStart = new RegExp(`(?:^|\\n)[ \\t]*(${pattern})`, "u").exec(text);
+  if (atLineStart) {
+    const start = atLineStart.index + atLineStart[0].length - atLineStart[1].length;
+    return { start, end: start + atLineStart[1].length };
+  }
+  const anywhere = new RegExp(pattern, "u").exec(text);
+  return anywhere ? { start: anywhere.index, end: anywhere.index + anywhere[0].length } : null;
+}
+
+function partLabelPattern(label: string): string {
+  return Array.from(label.normalize("NFKC").replace(/\s+/g, ""))
+    .map((char) => {
+      if (char === "(") return "[（(]";
+      if (char === ")") return "[)）]";
+      if (/^\d$/.test(char)) return `[${char}${String.fromCharCode(char.charCodeAt(0) + 0xfee0)}]`;
+      if (/^[-－—–]$/.test(char)) return "[-－—–]";
+      if (char === ".") return "[.．]";
+      return char.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    })
+    .join("\\s*");
 }
 
 function joinAnswer(answer?: string[]): string {

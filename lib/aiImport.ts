@@ -86,10 +86,23 @@ const IMPORT_SCHEMA = {
 
 const TEXT_IMPORT_MAX_TOKENS = 12000;
 
+/**
+ * The app pairs each sub-question with its answer by the label that starts a
+ * line in both stem and answer (lib/essay.ts parseEssayQuestion).
+ */
+const ESSAY_PARTS_RULE = [
+  "大题小问格式（界面靠行首编号把每个小问和它的答案对应起来）：",
+  "stem 先写共同的案情/背景；每个小问单独起一行，行首写（1）（2）…，后面接这一问的资料或要求。",
+  "answer[0] 按同样的编号分段：每段单独起一行，行首写和题干完全相同的编号（题干用（1）答案也用（1）），段与段之间空一行；不要把几问的答案写成一段。",
+  "由“补充例题”“接上例”“续上题”等多段资料拼成的一道大题：共同背景放在题干开头；每一段新资料（连同它自己的已知条件）作为一个小问，按出现顺序编号。原文没有写“要求”时，在这一问的资料后面加一行“要求（根据答案整理）：…”，只按这一问答案的内容概括要做什么，不要编造数字。",
+  "题干里已知条件、资料原有的（1）（2）编号不要放在行首，改写成①②…，行首的（1）（2）只留给小问。原题只有一问时不要硬拆。",
+].join("\n");
+
 const TABLE_IMPORT_RULE = [
   "表格规则：题干、选项、参考答案或解析里如果有表格，必须用 Markdown 表格完整保留在对应字段中（通常放在 stem 的题目描述之后）：",
   "第一行表头，第二行 | --- | --- |，每行一条、行与行之间用换行符分隔，单元格内容一字不改，单元格内换行写成 <br>。",
   "输入里已有的 Markdown 表格（以 | 开头的连续行）要原样复制；图片里的表格要逐格转写。不要把表格改写成句子，不要把表格行当作选项，也不要为了“合并成一个字符串”而把表格压成一行。",
+  "表头、列数和单元格内容都不改：不要新增或改名列（例如把空表头改成“备注”），不要把几个表格合并成一个，也不要在表格外把表格里的内容再写一遍。",
 ].join("\n");
 
 export async function recognizeQuestionsFromImages(
@@ -133,6 +146,7 @@ export async function recognizeQuestionsFromImages(
               type: "input_text",
               text: aiConfig.prompts.imageImport,
             },
+            { type: "input_text", text: ESSAY_PARTS_RULE },
             { type: "input_text", text: TABLE_IMPORT_RULE },
             ...(guidanceText
               ? [{ type: "input_text", text: guidanceText }]
@@ -241,6 +255,7 @@ export async function recognizeQuestionsFromText(
               "答案、解析、知识点可能在题目后方，也可能写成“答案：”“正确答案：”“参考答案：”“解析：”。题干不要包含答案或解析。",
               "只跳过缺少题干、缺少选择题选项、缺少客观题答案等无法入库的题目；不要跳过已经具备题干、选项和答案的完整题。",
               "不要猜缺失答案。不要合并相邻题目。不要把同一道题重复输出。",
+              ESSAY_PARTS_RULE,
               TABLE_IMPORT_RULE,
             ].join("\n"),
           },

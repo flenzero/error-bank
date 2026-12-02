@@ -771,6 +771,25 @@ button:disabled {
   color: var(--rose-deep);
 }
 
+/* The reference answer split per sub-question (.essay-answer is the answer input box). */
+.essay-solution {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.essay-solution-part {
+  display: block;
+  min-width: 0;
+}
+
+.essay-solution-part > b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--rose-deep);
+}
+
 .import-append-parts {
   display: flex;
   flex-direction: column;
