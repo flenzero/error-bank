@@ -120,15 +120,30 @@ function buildPageTextUnits(
   const cleanText = cleanupImportText(page.text);
   if (!cleanText) return [];
 
-  const questionBlocks = splitIntoQuestionBlocks(cleanText);
+  const { leading, blocks: questionBlocks } = splitIntoQuestionBlocks(cleanText);
   if (questionBlocks.length >= 2) {
-    return questionBlocks.flatMap((block, blockIndex) =>
-      splitOversizedUnit(block, FALLBACK_CHUNK_CHAR_LIMIT).map((chunk, chunkIndex) => ({
-        label: formatUnitLabel(sourceLabel, pageIndex, page.fileName, blockIndex, chunkIndex),
+    // Text before the first question number that is not that question's stem:
+    // a page header, instructions, or the tail (options/answer/explanation) of
+    // the previous page's last question. Kept as its own unit, in page order,
+    // so it is neither lost nor glued onto question 1. It does not count
+    // toward the per-batch question limit.
+    const leadingUnits: TextUnit[] = splitOversizedUnit(leading, FALLBACK_CHUNK_CHAR_LIMIT).map(
+      (chunk, chunkIndex) => ({
+        label: `【${sourceLabel} ${pageIndex + 1}：${page.fileName} | 第一个题号之前的内容${chunkIndex === 0 ? "" : `-${chunkIndex + 1}`}】`,
         text: chunk,
-        questionCount: 1,
-      })),
+        questionCount: 0,
+      }),
     );
+    return [
+      ...(leading ? leadingUnits : []),
+      ...questionBlocks.flatMap((block, blockIndex) =>
+        splitOversizedUnit(block, FALLBACK_CHUNK_CHAR_LIMIT).map((chunk, chunkIndex) => ({
+          label: formatUnitLabel(sourceLabel, pageIndex, page.fileName, blockIndex, chunkIndex),
+          text: chunk,
+          questionCount: 1,
+        })),
+      ),
+    ];
   }
 
   return splitTextIntoChunks(cleanText, FALLBACK_CHUNK_CHAR_LIMIT).map((chunk, chunkIndex) => ({
@@ -149,14 +164,22 @@ function formatUnitLabel(
   return `【${sourceLabel} ${pageIndex + 1}：${fileName} | 题目 ${blockIndex + 1}${suffix}】`;
 }
 
-function splitIntoQuestionBlocks(text: string): string[] {
+/**
+ * Split a page into one block per question. Section headers ("单选题") seen
+ * before the first question prefix every block. Other text before the first
+ * numbered line ("leading") is handled by what that line is:
+ * - a sub-item such as "(1)" / "（一）": the leading text is the unnumbered
+ *   stem of this case ("补充例题 甲公司…取得乙公司 80% 的股权"), so it opens
+ *   the first block;
+ * - a question number such as "1." / "第1题": the leading text is a header,
+ *   instructions or the previous page's unfinished question, so it is returned
+ *   separately rather than glued onto question 1.
+ */
+function splitIntoQuestionBlocks(text: string): { leading: string; blocks: string[] } {
   const blocks: string[][] = [];
   const contextLines: string[] = [];
-  // Everything before the first numbered line. An unnumbered stem
-  // ("补充例题 甲公司…取得乙公司 80% 的股权") sits here, with its first
-  // numbered line being a sub-item such as "(1) 乙公司股东权益…"; it used to be
-  // dropped, so the AI saw answers without a question.
-  const preamble: string[] = [];
+  const leadingLines: string[] = [];
+  let leadingUsed = false;
   let current: string[] = [];
   let hasQuestionStart = false;
 
@@ -165,13 +188,13 @@ function splitIntoQuestionBlocks(text: string): string[] {
 
     if (!trimmed) {
       if (current.length > 0) current.push("");
+      else if (!hasQuestionStart && leadingLines.length > 0) leadingLines.push("");
       continue;
     }
 
     if (isUsefulContextLine(trimmed) && !hasQuestionStart) {
       contextLines.push(trimmed);
       if (contextLines.length > 3) contextLines.shift();
-      preamble.push(trimmed);
       continue;
     }
 
@@ -179,9 +202,12 @@ function splitIntoQuestionBlocks(text: string): string[] {
       if (current.length > 0 && hasQuestionStart) {
         blocks.push(current);
       }
-      // The first question keeps the whole preamble (section headers included);
-      // later ones repeat only the section headers.
-      current = hasQuestionStart ? [...contextLines, line] : [...preamble, line];
+      if (!hasQuestionStart && leadingLines.length > 0 && isSubItemStartLine(trimmed)) {
+        current = [...contextLines, ...leadingLines, line];
+        leadingUsed = true;
+      } else {
+        current = [...contextLines, line];
+      }
       hasQuestionStart = true;
       continue;
     }
@@ -189,7 +215,7 @@ function splitIntoQuestionBlocks(text: string): string[] {
     if (hasQuestionStart) {
       current.push(line);
     } else {
-      preamble.push(line);
+      leadingLines.push(line);
     }
   }
 
@@ -197,9 +223,17 @@ function splitIntoQuestionBlocks(text: string): string[] {
     blocks.push(current);
   }
 
-  return blocks
-    .map((block) => cleanupImportText(block.join("\n")))
-    .filter((block) => block.length >= 20);
+  return {
+    leading: leadingUsed ? "" : cleanupImportText(leadingLines.join("\n")),
+    blocks: blocks
+      .map((block) => cleanupImportText(block.join("\n")))
+      .filter((block) => block.length >= 20),
+  };
+}
+
+/** "(1)" / "（一）": a sub-question of a case rather than a new question. */
+function isSubItemStartLine(line: string): boolean {
+  return /^\s*[（(]\s*(?:\d{1,3}|[一二三四五六七八九十]{1,5})\s*[)）]/.test(line);
 }
 
 function isQuestionStartLine(line: string): boolean {
