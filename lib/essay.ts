@@ -194,15 +194,16 @@ function planEssayMerge(existing: EssayText, incoming: EssayText): EssayMergePla
   // answer in one block. When the incoming essay is the same question split
   // into numbered sub-questions, it replaces the block instead of being
   // appended after a second copy of the background.
-  const incomingIsBlock = isSingleBlock(right) && !right.continuation;
-  if (isSingleBlock(left) && !right.continuation && right.parts.some((part) => part.label)) {
+  const existingIsBlock = isSingleBlock(left);
+  const incomingIsBlock = isUnnumbered(right);
+  if (existingIsBlock && isNumbered(right)) {
     if (blockCoveredBy(left.parts[0], right)) {
       const parts = right.parts.map((part) => ({ ...part }));
       return { passage: right.passage, parts, changed: parts, summary: { ...summary, restructured: true } };
     }
   }
   // Both unnumbered: one block, kept in its more complete wording.
-  if (isSingleBlock(left) && incomingIsBlock) {
+  if (existingIsBlock && incomingIsBlock) {
     const part = { ...left.parts[0] };
     let changed = improvePart(part, right.parts[0]);
     if (isMoreComplete(right.parts[0].prompt, part.prompt)) {
@@ -245,6 +246,12 @@ function planEssayMerge(existing: EssayText, incoming: EssayText): EssayMergePla
     if (incomingIsBlock) continue;
     // Already in the bank, perhaps spread over several sub-questions.
     if (isComparable(part.answer) && coveredRatio(part.answer, existingAnswers) >= COVERED) continue;
+    // An unnumbered block answers all its sub-questions in one piece. A
+    // numbered part whose answer is mostly there restates the block, and
+    // adding it would write the block's case data and answer twice.
+    if (existingIsBlock && isComparable(part.answer) && coveredRatio(part.answer, existingAnswers) >= MOSTLY_COVERED) {
+      continue;
+    }
     changedIndexes.add(parts.length);
     parts.push({ ...part });
     summary.added += 1;
@@ -252,7 +259,7 @@ function planEssayMerge(existing: EssayText, incoming: EssayText): EssayMergePla
 
   let passage = left.passage;
   // An unnumbered block carries its own background.
-  if (right.passage && !isSingleBlock(left)) {
+  if (right.passage && !existingIsBlock) {
     const takeIncoming = passage
       ? isMoreComplete(right.passage, passage)
       : coveredRatio(right.passage, existing.stem ?? "") < COVERED;
@@ -310,6 +317,8 @@ function essayMergeMatch(
 
 /** How much of a merged part's text must already be elsewhere to count as there. */
 const COVERED = 0.9;
+/** A part with this much of its answer in an unnumbered block restates it. */
+const MOSTLY_COVERED = 0.5;
 /** Shorter answers ("不成立") turn up inside other answers by chance. */
 const MIN_COMPARABLE_LENGTH = 30;
 
@@ -342,8 +351,56 @@ function backgroundSimilarity(left: string, right: string): number {
   return Math.max(similarity, coveredRatio(shorter, longer));
 }
 
+/**
+ * How alike two essays are as copies of one question, and whether the text
+ * compared is identical. Copies share their background. An unnumbered block
+ * and a numbered copy may not: the numbered copy can move the case data into
+ * its sub-questions, leaving a short passage. So those two are also compared
+ * whole, background, sub-questions and answers, one copy inside the other.
+ */
+function essayCopyMatch(left: ParsedEssay, right: ParsedEssay): { score: number; exact: boolean } {
+  let score = 0;
+  let exact = false;
+  const leftBackground = essayBackground(left);
+  const rightBackground = essayBackground(right);
+  if (normalizeText(leftBackground) && normalizeText(rightBackground)) {
+    score = backgroundSimilarity(leftBackground, rightBackground);
+    exact = normalizeText(leftBackground) === normalizeText(rightBackground);
+  }
+  const blockAndNumbered =
+    (isUnnumbered(left) && isNumbered(right)) || (isNumbered(left) && isUnnumbered(right));
+  if (blockAndNumbered) score = Math.max(score, copyContainment(essayWholeText(left), essayWholeText(right)));
+  return { score, exact };
+}
+
+/** How much of one text the other holds, whichever way round is higher. */
+function copyContainment(left: string, right: string): number {
+  const leftLength = normalizeText(left).length;
+  const rightLength = normalizeText(right).length;
+  return Math.max(
+    leftLength >= MIN_BACKGROUND_LENGTH ? coveredRatio(left, right) : 0,
+    rightLength >= MIN_BACKGROUND_LENGTH ? coveredRatio(right, left) : 0,
+  );
+}
+
+function essayWholeText(parsed: ParsedEssay): string {
+  return [parsed.passage, ...parsed.parts.flatMap((part) => [part.prompt, part.answer, part.explanation])]
+    .filter(Boolean)
+    .join("\n");
+}
+
 function isSingleBlock(parsed: ParsedEssay): boolean {
   return !parsed.passage && parsed.parts.length === 1 && !parsed.parts[0].label;
+}
+
+/** One question with no sub-question labels: background, requirement and answer in one block. */
+function isUnnumbered(parsed: ParsedEssay): boolean {
+  return isSingleBlock(parsed) && !parsed.continuation;
+}
+
+/** A question of its own split into labeled sub-questions. */
+function isNumbered(parsed: ParsedEssay): boolean {
+  return !parsed.continuation && parsed.parts.some((part) => part.label);
 }
 
 function blockCoveredBy(block: EssayPart, essay: ParsedEssay): boolean {
@@ -409,9 +466,18 @@ function isComparable(text: string): boolean {
 }
 
 /**
+ * A line-start label two copies of one question may write differently:
+ * "已知①" transcribed again as "（1）资料：", "资料一：", "a.". Amounts such
+ * as "1 200" or "(33 000)" are not labels.
+ */
+const LINE_LABEL_RE =
+  /^\s*(?:已知|资料|要求)?\s*(?:[（(]\s*(?:[\d０-９]{1,2}|[一二三四五六七八九十]{1,3})\s*[）)]|[\d０-９]{1,2}\s*[.．、]|[一二三四五六七八九十]{1,3}\s*[.．、:：]|[a-zA-Z]\s*[.．、)）]|[①-⑳])\s*(?:资料|已知|要求)?\s*[:：]?/u;
+
+/**
  * The share of `text`, by length, whose lines and sentences already appear
  * in `within`. Comparing piece by piece ignores spacing and punctuation, and
- * lets an OCR slip cost only the sentence it is in.
+ * lets an OCR slip cost only the sentence it is in. A line found under
+ * another label counts, all but its label.
  */
 function coveredRatio(text: string, within: string): number {
   const haystack = normalizeText(within);
@@ -421,7 +487,13 @@ function coveredRatio(text: string, within: string): number {
     const key = normalizeText(line);
     if (!key) continue;
     total += key.length;
-    if (haystack.includes(key)) found += key.length;
+    if (haystack.includes(key)) {
+      found += key.length;
+      continue;
+    }
+    const label = LINE_LABEL_RE.exec(line);
+    const rest = label ? normalizeText(line.slice(label[0].length)) : "";
+    if (rest && haystack.includes(rest)) found += rest.length;
   }
   return total === 0 ? 1 : found / total;
 }
@@ -498,23 +570,16 @@ function findEssayDuplicate(
   let parent: EssayDuplicateSource | null = null;
   let similarity = 0;
 
-  const background = essayBackground(incoming);
-  const backgroundKey = normalizeText(background);
-  if (backgroundKey) {
-    let parentExact = false;
-    for (const question of existing) {
-      if (question.type && question.type !== "essay") continue;
-      const otherBackground = essayBackground(parseEssayQuestion(question));
-      if (!normalizeText(otherBackground)) continue;
-      const score = backgroundSimilarity(background, otherBackground);
-      if (score < threshold) continue;
-      // The same text beats a copy that merely contains it.
-      const exact = normalizeText(otherBackground) === backgroundKey;
-      if (!parent || (exact && !parentExact) || (exact === parentExact && score > similarity)) {
-        parent = question;
-        similarity = score;
-        parentExact = exact;
-      }
+  let parentExact = false;
+  for (const question of existing) {
+    if (question.type && question.type !== "essay") continue;
+    const { score, exact } = essayCopyMatch(incoming, parseEssayQuestion(question));
+    if (score < threshold) continue;
+    // The same text beats a copy that merely contains it.
+    if (!parent || (exact && !parentExact) || (exact === parentExact && score > similarity)) {
+      parent = question;
+      similarity = score;
+      parentExact = exact;
     }
   }
 

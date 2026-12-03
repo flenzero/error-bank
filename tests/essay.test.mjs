@@ -449,3 +449,129 @@ test("a whole-passage answer completes the bank copy and is never appended", asy
   assert.equal(merged.stem, full.stem);
   assert.deepEqual(merged.answer, full.answer);
 });
+
+// The real case again, as two imports wrote it. Old page code cropped the
+// screenshots and the AI left it unnumbered, labeling the data "已知①"; the
+// complete import moved that data into its sub-questions as "（1）资料：".
+const DATA_1 = ["乙公司股东权益总额为32 000万元，其中：", "| 股本 | 20 000 万元 |", "| --- | --- |", "| 未分配利润 | 2 800 万元 |"];
+const DATA_2 = ["资料一：乙公司2×26年12月31日股东权益总额为38 000万元。", "资料二：乙公司2×26年全年实现净利润10 500万元，当年提取盈余公积2 000万元、向股东分配现金股利4 500万元。"];
+const SPLIT_ANSWER_2 = [...CASE_ANSWER_2, "贷:长期股权投资——乙公司 34 000(调整后)"];
+const SPLIT_TAIL_2 = ["少数股东权益 7 600(38 000×20%)", "其中:商誉=30 000-33 000×80%"];
+
+function unnumberedCopy({ head = false, tail = false } = {}) {
+  return {
+    type: "essay",
+    stem: [...(head ? [CASE_HEAD] : []), CASE_LINES[0], `已知①${DATA_1[0]}`, ...DATA_1.slice(1), ...DATA_2].join("\n"),
+    answer: [[...CASE_ANSWER_1, ...(tail ? CASE_ANSWER_1_TAIL : []), "", ...SPLIT_ANSWER_2, ...(tail ? SPLIT_TAIL_2 : [])].join("\n")],
+    explanation: "",
+    options: [],
+  };
+}
+
+function splitCopy({ head = true, tail = true, extra2 = [] } = {}) {
+  return {
+    type: "essay",
+    stem: [
+      [...(head ? [CASE_HEAD] : []), CASE_LINES[0]].join(""),
+      `（1）资料：${DATA_1[0]}\n${DATA_1.slice(1).join("\n")}\n要求（根据答案整理）：编制购买日相关分录。`,
+      `（2）补充例题接上例，已知下列资料：${DATA_2.join("\n")}\n要求（根据答案整理）：编制2×26年相关分录。`,
+    ].join("\n"),
+    answer: [
+      `(1)${[...CASE_ANSWER_1, ...(tail ? CASE_ANSWER_1_TAIL : [])].join("\n")}\n\n(2)${[...SPLIT_ANSWER_2, ...(tail ? SPLIT_TAIL_2 : []), ...extra2].join("\n")}`,
+    ],
+    explanation: "",
+    options: [],
+  };
+}
+
+test("an unnumbered copy is the same question as a numbered one that moved its data into the sub-questions", async () => {
+  const { findImportDuplicate, hasAppendableEssayParts, mergeEssayInput, parseEssayQuestion } =
+    await importEssay();
+  const cropped = unnumberedCopy();
+  const complete = splitCopy();
+
+  const match = findImportDuplicate(complete, [inBank(cropped)]);
+  assert.equal(match?.questionId, "essay-1");
+  assert.equal(match.merge.restructured, true);
+
+  const merged = mergeEssayInput(cropped, complete);
+  assert.match(merged.stem, /^补充例题 甲公司/);
+  assert.deepEqual(parseEssayQuestion(merged).parts.map((part) => part.label), ["（1）", "（2）"]);
+  assert.equal(count(merged.stem, "甲公司并购乙公司属于"), 1);
+  assert.equal(count(merged.stem, "乙公司股东权益总额为32 000万元"), 1);
+  assert.equal(count(merged.answer[0], "母公司:个别财务报表"), 1);
+  assert.equal(count(merged.answer[0], "少数股东权益 7 600"), 1);
+
+  // The old unnumbered copy coming in again adds nothing to the numbered one.
+  const again = findImportDuplicate(cropped, [inBank(complete)]);
+  assert.equal(again?.questionId, "essay-1");
+  assert.equal(hasAppendableEssayParts(again), false);
+});
+
+test("a numbered copy never writes the unnumbered block's data twice", async () => {
+  const { findImportDuplicate, mergeEssayInput, parseEssayQuestion } = await importEssay();
+  // Each copy has lines the other lacks: the bank's block kept the first
+  // lines, the numbered import answers (2) with two lines more.
+  const block = unnumberedCopy({ head: true, tail: true });
+  const incoming = splitCopy({
+    head: false,
+    extra2: ["⑧调整后的少数股东权益=38 000×20%=7 600(万元)", "⑨合并报表中商誉不随子公司净资产变动而调整，仍为3 600万元"],
+  });
+
+  // Neither holds the other, so the import keeps it as a question of its own.
+  assert.equal(findImportDuplicate(incoming, [inBank(block)]), null);
+  // Merged anyway (saving merges any match, by stem similarity too), the
+  // block stays as it is rather than gaining parts that restate it.
+  const merged = mergeEssayInput(block, incoming);
+  assert.equal(parseEssayQuestion(merged).parts.length, 1);
+  assert.equal(count(merged.stem, "乙公司股东权益总额为32 000万元"), 1);
+  assert.equal(count(merged.stem, "资料一：乙公司2×26年12月31日"), 1);
+});
+
+test("new sub-questions on an unnumbered question's background are still added", async () => {
+  const { findImportDuplicate, mergeEssayInput, parseEssayQuestion } = await importEssay();
+  const background = CASE_LINES.join("\n");
+  const block = {
+    type: "essay",
+    stem: `${background}\n要求：编制购买日合并财务报表相关的调整和抵销分录。`,
+    answer: [CASE_ANSWER_1.join("\n")],
+    explanation: "",
+    options: [],
+  };
+  const incoming = {
+    type: "essay",
+    stem: `${background}\n\n（1）计算2×26年乙公司调整后的净利润。\n\n（2）计算2×26年末少数股东权益。`,
+    answer: [
+      "（1）调整后的净利润=10 500+100-1 100=9 500（万元），按购买日公允价值调整。\n\n（2）少数股东权益=38 000×20%=7 600（万元），在合并资产负债表中单独列示。",
+    ],
+    explanation: "",
+    options: [],
+  };
+
+  const match = findImportDuplicate(incoming, [inBank(block)]);
+  assert.equal(match?.questionId, "essay-1");
+  assert.equal(match.merge.added, 2);
+  const merged = mergeEssayInput(block, incoming);
+  assert.equal(parseEssayQuestion(merged).parts.length, 3);
+  assert.equal(count(merged.stem, "甲公司并购乙公司属于"), 1);
+});
+
+test("a different question on the same company data is not taken for a copy", async () => {
+  const { findImportDuplicate } = await importEssay();
+  const block = unnumberedCopy({ head: true, tail: true });
+  const other = {
+    type: "essay",
+    stem: [
+      CASE_HEAD,
+      `（1）资料：${DATA_1[0]}\n${DATA_1.slice(1).join("\n")}\n要求：计算甲公司2×27年应确认的投资收益。`,
+      "（2）要求：编制甲公司2×27年处置乙公司10%股权的会计分录。",
+    ].join("\n"),
+    answer: [
+      "（1）投资收益=（12 000-2 000）×80%=8 000（万元），按权益法调整后确认。\n（2）借：银行存款 4 500\n贷：长期股权投资 4 250\n投资收益 250",
+    ],
+    explanation: "",
+    options: [],
+  };
+
+  assert.equal(findImportDuplicate(other, [inBank(block)]), null);
+});
