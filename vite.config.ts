@@ -80,7 +80,14 @@ export default defineConfig(async () => {
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
+  // One id per build, compiled into both the browser bundle and the worker
+  // (lib/buildId.ts), so a page open since an earlier deploy notices it.
+  const buildId = process.env.APP_BUILD_ID || new Date().toISOString();
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     server: isCodexSeatbeltSandbox
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,

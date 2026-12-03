@@ -71,6 +71,7 @@ import {
   type ImportTextPage,
 } from "@/lib/importTextBatches";
 import { runBrowserOcr } from "@/lib/browserPaddleOcr";
+import { APP_BUILD_ID } from "@/lib/buildId";
 import type {
   VisionOcrDiagnostic,
   VisionOcrFailure,
@@ -333,8 +334,12 @@ export function ErrorBankApp() {
   // dynamically imported module".
   useEffect(() => {
     const noticeTimer = window.setTimeout(() => {
-      if (consumeStaleAssetReloadNotice()) {
-        setNotice("网站刚更新，已自动刷新到新版本，请重新选择图片或文件后再试。");
+      const reloadNotice = consumeStaleAssetReloadNotice();
+      if (reloadNotice) setNotice(reloadNotice);
+      const pendingText = consumePendingImportText();
+      if (pendingText) {
+        setImportMode("text");
+        setImportRawText(pendingText);
       }
     }, 0);
     const onPreloadError = () => {
@@ -390,6 +395,42 @@ export function ErrorBankApp() {
     if (!importSheetOpen) return;
     void refreshImportCapability();
   }, [importSheetOpen]);
+
+  /**
+   * A page left open since before a deploy still runs the old import code.
+   * Opening the import sheet with nothing in it reloads it at once.
+   */
+  function openImportSheet() {
+    setImportSheetOpen(true);
+    const inProgress =
+      importFiles.length > 0 ||
+      importDocumentFiles.length > 0 ||
+      importRawText.trim() !== "" ||
+      importItems.length > 0;
+    if (inProgress) return; // Checked again before the next recognition.
+    void isPageOutdated().then((outdated) => {
+      if (outdated && reloadForStaleAssets("网站刚更新，已自动刷新到新版本，请重新打开导入。")) {
+        setNotice("网站刚更新，正在刷新到新版本…");
+      }
+    });
+  }
+
+  /**
+   * Before a recognition: reload a page that runs an older version than the
+   * site. True when the reload is under way and the recognition must stop.
+   * Pasted text is kept for after the reload; chosen files cannot be.
+   */
+  async function reloadIfOutdated(noticeAfterReload: string, pastedText = ""): Promise<boolean> {
+    if (!(await isPageOutdated())) return false;
+    if (pastedText) savePendingImportText(pastedText);
+    // Reloaded a moment ago and still told otherwise: go on rather than loop.
+    if (!reloadForStaleAssets(noticeAfterReload)) {
+      if (pastedText) consumePendingImportText();
+      return false;
+    }
+    setNotice("网站刚更新，正在刷新到新版本…");
+    return true;
+  }
 
   async function refreshImportCapability(): Promise<ImportCapability | null> {
     try {
@@ -686,6 +727,7 @@ export function ErrorBankApp() {
     setNotice("");
 
     try {
+      if (await reloadIfOutdated("网站刚更新，已自动刷新到新版本，请重新选择图片后再识别。")) return;
       const capability = importCapability ?? (await refreshImportCapability());
       if (!capability?.supportsTextImport && !capability?.supportsImageImport) {
         setNotice(capability?.textMessage ?? "当前没有可用的导入能力。");
@@ -873,6 +915,7 @@ export function ErrorBankApp() {
     setNotice("");
 
     try {
+      if (await reloadIfOutdated("网站刚更新，已自动刷新到新版本，请重新选择文档后再识别。")) return;
       const capability = importCapability ?? (await refreshImportCapability());
       if (!capability?.supportsTextImport) {
         setNotice(capability?.textMessage ?? "当前没有可用的文字导入能力。");
@@ -911,6 +954,11 @@ export function ErrorBankApp() {
     setNotice("");
 
     try {
+      const outdated = await reloadIfOutdated(
+        "网站刚更新，已自动刷新到新版本，粘贴的文字已保留，请重新打开导入后再识别。",
+        importRawText,
+      );
+      if (outdated) return;
       const capability = importCapability ?? (await refreshImportCapability());
       if (!capability?.supportsTextImport) {
         setNotice(capability?.textMessage ?? "当前没有可用的文字导入能力。");
@@ -1362,7 +1410,7 @@ export function ErrorBankApp() {
             setExpandedQuestionId((current) => (current === id ? null : id))
           }
           onAdd={openAddQuestion}
-          onImport={() => setImportSheetOpen(true)}
+          onImport={openImportSheet}
           onCompare={() => openCompare(activeBank.id)}
           onExport={exportActiveBank}
           onDeleteQuestion={removeQuestion}
@@ -3545,6 +3593,19 @@ function toMessage(error: unknown): string {
 const STALE_ASSET_RELOAD_KEY = "error-bank:stale-asset-reload";
 const STALE_ASSET_NOTICE_KEY = "error-bank:stale-asset-notice";
 const STALE_ASSET_RELOAD_GUARD_MS = 60_000;
+const STALE_ASSET_DEFAULT_NOTICE = "网站刚更新，已自动刷新到新版本，请重新选择图片或文件后再试。";
+const PENDING_IMPORT_TEXT_KEY = "error-bank:pending-import-text";
+
+/** True when the site was deployed again after this page loaded. */
+async function isPageOutdated(): Promise<boolean> {
+  if (!APP_BUILD_ID) return false;
+  try {
+    const { buildId } = await api<{ buildId?: string }>("/api/version");
+    return Boolean(buildId) && buildId !== APP_BUILD_ID;
+  } catch {
+    return false; // Cannot tell: never hold up an import over it.
+  }
+}
 
 function isStaleAssetError(message: string): boolean {
   return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Unable to preload CSS/i.test(
@@ -3552,13 +3613,16 @@ function isStaleAssetError(message: string): boolean {
   );
 }
 
-/** Reload once per minute at most, so a file that is really missing cannot loop. */
-function reloadForStaleAssets(): boolean {
+/**
+ * Reload once per minute at most, so a file that is really missing cannot
+ * loop. `noticeAfterReload` is shown once the new version has loaded.
+ */
+function reloadForStaleAssets(noticeAfterReload = STALE_ASSET_DEFAULT_NOTICE): boolean {
   try {
     const last = Number(window.sessionStorage.getItem(STALE_ASSET_RELOAD_KEY));
     if (Number.isFinite(last) && Date.now() - last < STALE_ASSET_RELOAD_GUARD_MS) return false;
     window.sessionStorage.setItem(STALE_ASSET_RELOAD_KEY, String(Date.now()));
-    window.sessionStorage.setItem(STALE_ASSET_NOTICE_KEY, "1");
+    window.sessionStorage.setItem(STALE_ASSET_NOTICE_KEY, noticeAfterReload);
   } catch {
     return false; // No sessionStorage: cannot guard against a loop, so do not reload.
   }
@@ -3566,14 +3630,34 @@ function reloadForStaleAssets(): boolean {
   return true;
 }
 
-/** True once, on the first load after reloadForStaleAssets reloaded the page. */
-function consumeStaleAssetReloadNotice(): boolean {
+/** The notice to show once, on the first load after reloadForStaleAssets reloaded the page. */
+function consumeStaleAssetReloadNotice(): string {
   try {
-    const pending = window.sessionStorage.getItem(STALE_ASSET_NOTICE_KEY) === "1";
+    const pending = window.sessionStorage.getItem(STALE_ASSET_NOTICE_KEY) ?? "";
     window.sessionStorage.removeItem(STALE_ASSET_NOTICE_KEY);
-    return pending;
+    // Pages from before custom notices stored "1".
+    return pending === "1" ? STALE_ASSET_DEFAULT_NOTICE : pending;
   } catch {
-    return false;
+    return "";
+  }
+}
+
+function savePendingImportText(text: string) {
+  try {
+    window.sessionStorage.setItem(PENDING_IMPORT_TEXT_KEY, text);
+  } catch {
+    // No sessionStorage: the text is lost with the reload.
+  }
+}
+
+/** Text pasted for import before a version reload, once. */
+function consumePendingImportText(): string {
+  try {
+    const text = window.sessionStorage.getItem(PENDING_IMPORT_TEXT_KEY) ?? "";
+    window.sessionStorage.removeItem(PENDING_IMPORT_TEXT_KEY);
+    return text;
+  } catch {
+    return "";
   }
 }
 
